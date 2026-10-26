@@ -1,0 +1,394 @@
+<?php
+/**
+ * WPML and Polylang: option strings and translated products and terms.
+ *
+ * @package WPMelon\PCF
+ */
+
+namespace WPMelon\PCF\Services;
+
+use WPMelon\PCF\Model\Group;
+use WPMelon\PCF\Model\Group_Repository;
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * The one adapter between option groups and a translation plugin.
+ *
+ * - Customer-facing strings (field labels, descriptions, placeholders, choice
+ *   labels, heading and paragraph text) are registered under stable names
+ *   built from group, field and option ids, in the context "WPMelon Product Customization Fields".
+ *   WPML stores registrations: they are made when a group is saved, and
+ *   removed with the field, option or group. Polylang keeps them for one
+ *   request only: they are made when its Strings screen loads. Both screens
+ *   also register every group, which catches groups saved before the plugin
+ *   was active.
+ * - translate() returns a copy of a group with those strings in the current
+ *   language. Only the storefront reads translated groups; the admin always
+ *   reads and edits the originals.
+ * - translation_ids() expands a product, category or tag id to the ids of its
+ *   translations, so assignment treats a product and its translations as one.
+ *
+ * Without WPML or Polylang every method returns at once: no filter runs and
+ * groups come back unchanged.
+ */
+class Translations {
+
+	public const CONTEXT  = 'WPMelon Product Customization Fields';
+	public const WPML     = 'wpml';
+	public const POLYLANG = 'polylang';
+
+	/**
+	 * Translatable field keys. A paragraph's label only names it in the admin.
+	 */
+	private const FIELD_KEYS = [ 'label', 'description', 'placeholder' ];
+
+	/**
+	 * End of the screen id of each plugin's string list. WPML's menu slug is a
+	 * file path, so its screen id is that path without ".php".
+	 */
+	private const STRING_SCREENS = [
+		self::POLYLANG => '_page_mlang_strings',
+		self::WPML     => 'wpml-string-translation/menu/string-translation',
+	];
+
+	/**
+	 * Group storage.
+	 *
+	 * @var Group_Repository
+	 */
+	private Group_Repository $repository;
+
+	/**
+	 * Detected plugin, kept once init has run (a theme may filter it).
+	 *
+	 * @var string|null
+	 */
+	private ?string $plugin = null;
+
+	/**
+	 * Request-local memo of translated groups, keyed by language and group id.
+	 *
+	 * @var array<string, Group>
+	 */
+	private array $groups = [];
+
+	/**
+	 * Request-local memo of translation id sets, keyed by type and id.
+	 *
+	 * @var array<string, int[]>
+	 */
+	private array $ids = [];
+
+	/**
+	 * Request-local memo of WPML's language codes.
+	 *
+	 * @var string[]|null
+	 */
+	private ?array $languages = null;
+
+	/**
+	 * Constructor.
+	 *
+	 * @param Group_Repository $repository Group storage.
+	 */
+	public function __construct( Group_Repository $repository ) {
+		$this->repository = $repository;
+	}
+
+	/**
+	 * Registers hooks. Each callback returns at once without a translation plugin.
+	 */
+	public function register(): void {
+		add_action( 'wpm_pcf_group_saved', [ $this, 'register_strings' ], 10, 2 );
+		add_action( 'wpm_pcf_group_deleted', [ $this, 'unregister_strings' ] );
+		add_action( 'current_screen', [ $this, 'register_on_strings_screen' ] );
+	}
+
+	/**
+	 * The active translation plugin: `wpml`, `polylang` or '' (none). Polylang
+	 * is checked first because it also answers some WPML hooks.
+	 */
+	public function plugin(): string {
+		if ( null !== $this->plugin ) {
+			return $this->plugin;
+		}
+
+		$detected = '';
+		if ( function_exists( 'pll_register_string' ) && function_exists( 'pll__' ) ) {
+			$detected = self::POLYLANG;
+		} elseif ( defined( 'ICL_SITEPRESS_VERSION' ) ) {
+			$detected = self::WPML;
+		}
+
+		/**
+		 * Filters the translation plugin option strings and assignment work with.
+		 *
+		 * @param string $plugin `wpml`, `polylang`, or '' to turn the integration off.
+		 */
+		$plugin = apply_filters( 'wpm_pcf_translation_plugin', $detected );
+		$plugin = in_array( $plugin, [ self::WPML, self::POLYLANG ], true ) ? $plugin : '';
+
+		if ( did_action( 'init' ) ) {
+			$this->plugin = $plugin;
+		}
+		return $plugin;
+	}
+
+	/**
+	 * Customer-facing strings of a group: stable name => original text. Empty
+	 * strings are left out.
+	 *
+	 * @param Group $group Group.
+	 * @return array<string, string>
+	 */
+	public static function strings( Group $group ): array {
+		$strings = [];
+		self::map_strings(
+			$group,
+			static function ( string $name, string $text ) use ( &$strings ): string {
+				$strings[ $name ] = $text;
+				return $text;
+			}
+		);
+		return $strings;
+	}
+
+	/**
+	 * WPML: registers a saved group's strings and removes those its previous
+	 * version had and it no longer has (deleted fields and options, emptied
+	 * texts). A string whose text changed keeps its name; WPML marks its
+	 * translations as needing an update.
+	 *
+	 * @param Group      $group    Saved group.
+	 * @param Group|null $previous The group before this save, null for a new group.
+	 */
+	public function register_strings( Group $group, ?Group $previous = null ): void {
+		$this->reset(); // Translated copies of the old version are stale.
+		if ( self::WPML !== $this->plugin() ) {
+			return;
+		}
+		$strings = self::strings( $group );
+		foreach ( $strings as $name => $text ) {
+			do_action( 'wpml_register_single_string', self::CONTEXT, $name, $text ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WPML API hook.
+		}
+		if ( null !== $previous ) {
+			$this->unregister_names( array_keys( array_diff_key( self::strings( $previous ), $strings ) ) );
+		}
+	}
+
+	/**
+	 * WPML: removes a deleted group's strings and their translations.
+	 *
+	 * @param Group $group Deleted group.
+	 */
+	public function unregister_strings( Group $group ): void {
+		$this->reset();
+		if ( self::WPML !== $this->plugin() ) {
+			return;
+		}
+		$this->unregister_names( array_keys( self::strings( $group ) ) );
+	}
+
+	/**
+	 * Registers every group's strings when the plugin's string list loads.
+	 * Polylang lists only the strings registered during that request; for WPML
+	 * this catches groups saved before it was active.
+	 *
+	 * @param \WP_Screen $screen Current admin screen.
+	 */
+	public function register_on_strings_screen( $screen ): void {
+		$plugin = $this->plugin();
+		if ( '' === $plugin || ! $screen instanceof \WP_Screen || ! str_ends_with( (string) $screen->id, self::STRING_SCREENS[ $plugin ] ) ) {
+			return;
+		}
+		if ( ! current_user_can( 'manage_woocommerce' ) ) {
+			return;
+		}
+
+		foreach ( $this->repository->all() as $group ) {
+			foreach ( self::strings( $group ) as $name => $text ) {
+				if ( self::POLYLANG === $plugin ) {
+					pll_register_string( $name, $text, self::CONTEXT, str_ends_with( $name, '-description' ) );
+				} else {
+					do_action( 'wpml_register_single_string', self::CONTEXT, $name, $text ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WPML API hook.
+				}
+			}
+		}
+	}
+
+	/**
+	 * A copy of the group with its strings in the current language. Each
+	 * translation is sanitized like the original it replaces; an empty one
+	 * falls back to the original.
+	 *
+	 * @param Group $group Group as stored.
+	 */
+	public function translate( Group $group ): Group {
+		$plugin = $this->plugin();
+		if ( '' === $plugin ) {
+			return $group;
+		}
+
+		$key = $this->language() . '|' . $group->id;
+		if ( ! isset( $this->groups[ $key ] ) ) {
+			$fields               = self::map_strings(
+				$group,
+				fn( string $name, string $text ): string => $this->translate_string( $plugin, $name, $text )
+			);
+			$this->groups[ $key ] = new Group( $group->id, $group->title, $group->enabled, $group->menu_order, $fields, $group->assignment );
+		}
+		return $this->groups[ $key ];
+	}
+
+	/**
+	 * The id and the ids of its translations, in every language.
+	 *
+	 * @param int    $id   Product or term id.
+	 * @param string $type `product`, `product_cat` or `product_tag`.
+	 * @return int[]
+	 */
+	public function translation_ids( int $id, string $type ): array {
+		$plugin = $this->plugin();
+		if ( '' === $plugin || $id <= 0 ) {
+			return [ $id ];
+		}
+
+		$key = $type . '|' . $id;
+		if ( isset( $this->ids[ $key ] ) ) {
+			return $this->ids[ $key ];
+		}
+
+		if ( self::POLYLANG === $plugin ) {
+			$found = 'product' === $type ? pll_get_post_translations( $id ) : pll_get_term_translations( $id );
+		} else {
+			$found = [];
+			foreach ( $this->wpml_languages() as $language ) {
+				$found[] = apply_filters( 'wpml_object_id', $id, $type, false, $language ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WPML API hook.
+			}
+		}
+
+		$ids = [ $id ];
+		foreach ( (array) $found as $other ) {
+			if ( is_numeric( $other ) && (int) $other > 0 ) {
+				$ids[] = (int) $other;
+			}
+		}
+
+		$this->ids[ $key ] = array_values( array_unique( $ids ) );
+		return $this->ids[ $key ];
+	}
+
+	/**
+	 * Current language code ('' without a plugin, or when none is set).
+	 */
+	public function language(): string {
+		$plugin = $this->plugin();
+		if ( self::POLYLANG === $plugin ) {
+			$language = pll_current_language();
+		} elseif ( self::WPML === $plugin ) {
+			$language = apply_filters( 'wpml_current_language', null ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WPML API hook.
+		} else {
+			return '';
+		}
+		return is_string( $language ) ? $language : '';
+	}
+
+	/**
+	 * Forgets the memos (tests, or after groups change mid-request).
+	 */
+	public function reset(): void {
+		$this->plugin    = null;
+		$this->groups    = [];
+		$this->ids       = [];
+		$this->languages = null;
+	}
+
+	/**
+	 * Walks a group's translatable strings and returns its fields with each
+	 * replaced by `$map( $name, $text )`.
+	 *
+	 * Names: `group-{group}-field-{field}-{label|description|placeholder}` and
+	 * `group-{group}-field-{field}-option-{option}-label`.
+	 *
+	 * @param Group                            $group Group.
+	 * @param callable(string, string): string $map   Replacement for one string.
+	 * @return array<int, array<string, mixed>>
+	 */
+	private static function map_strings( Group $group, callable $map ): array {
+		$fields = $group->fields;
+		foreach ( $fields as &$field ) {
+			if ( ! is_array( $field ) || ! is_scalar( $field['id'] ?? null ) ) {
+				continue;
+			}
+			$prefix = sprintf( 'group-%d-field-%s-', $group->id, (string) $field['id'] );
+
+			foreach ( self::FIELD_KEYS as $key ) {
+				if ( 'label' === $key && 'paragraph' === ( $field['type'] ?? '' ) ) {
+					continue;
+				}
+				if ( is_string( $field[ $key ] ?? null ) && '' !== trim( $field[ $key ] ) ) {
+					$field[ $key ] = $map( $prefix . $key, $field[ $key ] );
+				}
+			}
+
+			if ( ! is_array( $field['options'] ?? null ) ) {
+				continue;
+			}
+			foreach ( $field['options'] as &$option ) {
+				if ( is_array( $option ) && is_scalar( $option['id'] ?? null ) && is_string( $option['label'] ?? null ) && '' !== trim( $option['label'] ) ) {
+					$option['label'] = $map( $prefix . 'option-' . (string) $option['id'] . '-label', $option['label'] );
+				}
+			}
+			unset( $option );
+		}
+		unset( $field );
+		return $fields;
+	}
+
+	/**
+	 * One string in the current language, sanitized like its original.
+	 *
+	 * @param string $plugin Active plugin.
+	 * @param string $name   Stable name.
+	 * @param string $text   Original text.
+	 */
+	private function translate_string( string $plugin, string $name, string $text ): string {
+		$translated = self::POLYLANG === $plugin
+			? pll__( $text )
+			: apply_filters( 'wpml_translate_single_string', $text, self::CONTEXT, $name ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WPML API hook.
+
+		if ( ! is_string( $translated ) || $translated === $text ) {
+			return $text;
+		}
+		$translated = str_ends_with( $name, '-description' ) ? sanitize_textarea_field( $translated ) : sanitize_text_field( $translated );
+		return '' === trim( $translated ) ? $text : $translated;
+	}
+
+	/**
+	 * WPML: removes strings by name, with their translations.
+	 *
+	 * @param string[] $names String names.
+	 */
+	private function unregister_names( array $names ): void {
+		if ( ! function_exists( 'icl_unregister_string' ) ) {
+			return;
+		}
+		foreach ( $names as $name ) {
+			icl_unregister_string( self::CONTEXT, $name );
+		}
+	}
+
+	/**
+	 * WPML's active language codes.
+	 *
+	 * @return string[]
+	 */
+	private function wpml_languages(): array {
+		if ( null === $this->languages ) {
+			$languages       = apply_filters( 'wpml_active_languages', null, [ 'skip_missing' => 0 ] ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WPML API hook.
+			$this->languages = is_array( $languages ) ? array_map( 'strval', array_keys( $languages ) ) : [];
+		}
+		return $this->languages;
+	}
+}

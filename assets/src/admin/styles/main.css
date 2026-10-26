@@ -1,0 +1,166 @@
+/* ============================================================
+   WPMelon Product Customization Fields admin: design tokens (same palette as G2).
+   Space-separated RGB for Tailwind alpha support. Light values;
+   a dark theme only needs these tokens overridden.
+   `@tailwind base` is intentionally omitted: no global reset in WP admin.
+   ============================================================ */
+:root {
+  --wpm-pcf-surface: 255 255 255;
+  --wpm-pcf-surface-subtle: 248 250 252;
+  --wpm-pcf-surface-muted: 241 245 249;
+
+  --wpm-pcf-border: 226 232 240;
+  --wpm-pcf-border-subtle: 241 245 249;
+  --wpm-pcf-border-strong: 203 213 225;
+
+  --wpm-pcf-text: 15 23 42;
+  --wpm-pcf-text-secondary: 71 85 105;
+  --wpm-pcf-text-tertiary: 148 163 184;
+
+  --wpm-pcf-brand-50: 238 242 255;
+  --wpm-pcf-brand-100: 224 231 255;
+  --wpm-pcf-brand-200: 199 210 254;
+  --wpm-pcf-brand-500: 99 102 241;
+  --wpm-pcf-brand-600: 79 70 229;
+  --wpm-pcf-brand-700: 67 56 202;
+
+  --wpm-pcf-success-light: 236 253 245;
+  --wpm-pcf-success: 16 185 129;
+  --wpm-pcf-success-dark: 5 150 105;
+
+  --wpm-pcf-warning-light: 255 251 235;
+  --wpm-pcf-warning: 245 158 11;
+  --wpm-pcf-warning-dark: 217 119 6;
+
+  --wpm-pcf-error-light: 254 242 242;
+  --wpm-pcf-error: 239 68 68;
+  --wpm-pcf-error-dark: 220 38 38;
+
+  --wpm-pcf-ring-offset: 255 255 255;
+  --wpm-pcf-shadow-popover: 0 4px 16px -2px rgba(0, 0, 0, 0.12), 0 2px 6px -2px rgba(0, 0, 0, 0.06);
+}
+
+/* Plus Jakarta Sans (bundled in assets/fonts/, no remote fonts) is declared
+   by Admin_Page::enqueue_font(), so the font file ships once. */
+
+/* Scoped stand-in for Tailwind's preflight border reset (preflight is off in
+   WP admin): without it, `wpm-pcf-border` sets a width but no style, and no
+   border shows. Must come BEFORE the utilities so they can override it. */
+.wpm-pcf-wrap *,
+.wpm-pcf-wrap *::before,
+.wpm-pcf-wrap *::after,
+body > [data-state] *,
+body > [data-radix-popper-content-wrapper] * {
+  border-width: 0;
+  border-style: solid;
+  border-color: rgb(var(--wpm-pcf-border));
+}
+
+@tailwind components;
+@tailwind utilities;
+
+/* Tailwind transform variable defaults: @tailwind base is not included, so
+   translate/rotate/scale utilities need these (same as G2). */
+body {
+  --tw-translate-x: 0;
+  --tw-translate-y: 0;
+  --tw-rotate: 0;
+  --tw-skew-x: 0;
+  --tw-skew-y: 0;
+  --tw-scale-x: 1;
+  --tw-scale-y: 1;
+}
+
+.wpm-pcf-wrap {
+  font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  color: rgb(var(--wpm-pcf-text));
+  margin: 0 20px 0 0;
+  padding-top: 16px;
+  max-width: 1280px;
+}
+
+.wpm-pcf-wrap *,
+body > [data-state] *,
+body > [data-radix-popper-content-wrapper] * {
+  box-sizing: border-box;
+}
+
+/* Literal transform so a third-party admin stylesheet cannot un-centre dialogs (G2 #230). */
+.wpm-pcf-dialog-centered {
+  transform: translate(-50%, -50%);
+}
+
+/* Portaled content renders at document.body, outside .wpm-pcf-wrap. */
+body > [data-state],
+body > [data-radix-popper-content-wrapper] {
+  font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  color: rgb(var(--wpm-pcf-text));
+}
+
+/* Pin native widget internals (select list, date picker) to light. */
+.wpm-pcf-wrap :is(select, textarea, input[type="text"], input[type="search"], input[type="number"], input[type="date"], input[type="time"], input[type="email"], input[type="url"], input[type="tel"]),
+body > [data-state] :is(select, textarea, input[type="text"], input[type="search"], input[type="number"], input[type="date"], input[type="time"], input[type="email"], input[type="url"], input[type="tel"]) {
+  color-scheme: light;
+}
+
+/* WP admin styles inputs globally; give ours the plugin look. */
+.wpm-pcf-wrap :is(input[type="text"], input[type="search"], input[type="number"], input[type="date"], input[type="time"], input[type="email"], input[type="url"], input[type="tel"], textarea, select),
+body > [data-state] :is(input[type="text"], input[type="search"], input[type="number"], textarea, select) {
+  border: 1px solid rgb(var(--wpm-pcf-border-strong));
+  border-radius: 6px;
+  background-color: rgb(var(--wpm-pcf-surface));
+  color: rgb(var(--wpm-pcf-text));
+  font-size: 13px;
+  line-height: 1.4;
+  min-height: 34px;
+  padding: 6px 10px;
+  box-shadow: none;
+  max-width: none;
+}
+
+.wpm-pcf-wrap select {
+  padding-right: 28px;
+}
+
+.wpm-pcf-wrap :is(input, textarea, select):focus,
+body > [data-state] :is(input, textarea, select):focus {
+  border-color: rgb(var(--wpm-pcf-brand-500));
+  box-shadow: 0 0 0 1px rgb(var(--wpm-pcf-brand-500));
+  outline: none;
+}
+
+.wpm-pcf-wrap input[type="color"] {
+  width: 34px;
+  height: 34px;
+  padding: 2px;
+  border: 1px solid rgb(var(--wpm-pcf-border-strong));
+  border-radius: 6px;
+  background: rgb(var(--wpm-pcf-surface));
+  cursor: pointer;
+}
+
+/* Headings and paragraphs start with no margin; spacing comes from utility
+   classes. The scope is in :where() (no specificity), so a utility (0,1,0)
+   wins, while the element selector (0,0,1) still beats WP admin's own p and
+   h1-h3 margins, which load earlier. Same scopes as the input rules: portals
+   render into document.body, outside the app wrap. */
+:where(.wpm-pcf-wrap, body > [data-state], body > [data-radix-popper-content-wrapper]) :is(h1, h2, h3) {
+  color: rgb(var(--wpm-pcf-text));
+  margin: 0;
+  padding: 0;
+}
+
+:where(.wpm-pcf-wrap, body > [data-state], body > [data-radix-popper-content-wrapper]) p {
+  margin: 0;
+}
+
+/* Upgrade CTA: WP admin link colours would otherwise win. */
+.wpm-pcf-pro-cta-btn,
+.wpm-pcf-pro-cta-btn:hover,
+.wpm-pcf-pro-cta-btn:focus {
+  color: #fff;
+  text-decoration: none;
+}

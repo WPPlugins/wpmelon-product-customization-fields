@@ -1,0 +1,7 @@
+<wpml-config>
+	<!-- Option groups are not translated as posts: their labels are registered
+	     as strings (context "WPMelon Product Customization Fields") and translated in String Translation. -->
+	<custom-types>
+		<custom-type translate="0">wpm_pcf_group</custom-type>
+	</custom-types>
+</wpml-config>
