@@ -56,14 +56,16 @@ class Frontend_Assets {
 		}
 		$product = wc_get_product( get_queried_object_id() );
 		if ( $product instanceof \WC_Product && [] !== $this->plugin->selections()->groups_for( $product ) ) {
-			self::enqueue();
+			self::enqueue( $product );
 		}
 	}
 
 	/**
 	 * Enqueues the runtime and stylesheet (idempotent).
+	 *
+	 * @param \WC_Product|null $product Product whose options render, when known.
 	 */
-	public static function enqueue(): void {
+	public static function enqueue( ?\WC_Product $product = null ): void {
 		$dir = 'assets/dist/frontend/';
 		if ( file_exists( WPM_PCF_PLUGIN_DIR . $dir . 'wpm-pcf-frontend.css' ) ) {
 			wp_enqueue_style( self::HANDLE, WPM_PCF_PLUGIN_URL . $dir . 'wpm-pcf-frontend.css', [], WPM_PCF_VERSION );
@@ -79,6 +81,16 @@ class Frontend_Assets {
 					'strategy'  => 'defer',
 				]
 			);
+
+			/**
+			 * Fires after the storefront runtime is enqueued, once per call: twice on
+			 * a single product page (head, then the form), once per form elsewhere.
+			 * Pro enqueues its storefront bundle here, depending on $handle.
+			 *
+			 * @param string           $handle  Free storefront script handle.
+			 * @param \WC_Product|null $product Product whose options render, when known.
+			 */
+			do_action( 'wpm_pcf_after_enqueue_frontend', self::HANDLE, $product );
 		}
 	}
 }

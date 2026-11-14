@@ -28,6 +28,7 @@ defined( 'ABSPATH' ) || exit;
  *   reads and edits the originals.
  * - translation_ids() expands a product, category or tag id to the ids of its
  *   translations, so assignment treats a product and its translations as one.
+ * - default_language_query() lists products in the default language only.
  *
  * Without WPML or Polylang every method returns at once: no filter runs and
  * groups come back unchanged.
@@ -280,6 +281,30 @@ class Translations {
 	}
 
 	/**
+	 * The id of the default-language translation of a product or term: the
+	 * one the catalog overview lists and an import matches. The id itself
+	 * without a plugin, or when it has no translation in that language.
+	 *
+	 * @param int    $id   Product or term id.
+	 * @param string $type `product`, `product_cat` or `product_tag`.
+	 */
+	public function default_language_id( int $id, string $type ): int {
+		$plugin  = $this->plugin();
+		$default = '' === $plugin || $id <= 0 ? '' : $this->default_language();
+		if ( '' === $default ) {
+			return $id;
+		}
+
+		if ( self::POLYLANG === $plugin ) {
+			$set   = 'product' === $type ? pll_get_post_translations( $id ) : pll_get_term_translations( $id );
+			$found = is_array( $set ) ? ( $set[ $default ] ?? null ) : null;
+		} else {
+			$found = apply_filters( 'wpml_object_id', $id, $type, false, $default ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WPML API hook.
+		}
+		return is_numeric( $found ) && (int) $found > 0 ? (int) $found : $id;
+	}
+
+	/**
 	 * Current language code ('' without a plugin, or when none is set).
 	 */
 	public function language(): string {
@@ -292,6 +317,51 @@ class Translations {
 			return '';
 		}
 		return is_string( $language ) ? $language : '';
+	}
+
+	/**
+	 * Default language code ('' without a plugin).
+	 */
+	public function default_language(): string {
+		$plugin = $this->plugin();
+		if ( self::POLYLANG === $plugin ) {
+			$language = pll_default_language();
+		} elseif ( self::WPML === $plugin ) {
+			$language = apply_filters( 'wpml_default_language', null ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WPML API hook.
+		} else {
+			return '';
+		}
+		return is_string( $language ) ? $language : '';
+	}
+
+	/**
+	 * Runs a product query limited to the default language, so a product and
+	 * its translations are listed once (catalog overview). WPML filters
+	 * queries by its current language: it is switched to the default for the
+	 * query, then back. Polylang reads the `lang` query var. Without a plugin
+	 * the query runs as given.
+	 *
+	 * @param array<string, mixed> $args WP_Query arguments.
+	 */
+	public function default_language_query( array $args ): \WP_Query {
+		$plugin  = $this->plugin();
+		$default = '' === $plugin ? '' : $this->default_language();
+		if ( '' === $default ) {
+			return new \WP_Query( $args );
+		}
+		if ( self::POLYLANG === $plugin ) {
+			$args['lang'] = $default;
+			return new \WP_Query( $args );
+		}
+
+		$current = apply_filters( 'wpml_current_language', null ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WPML API hook.
+		do_action( 'wpml_switch_language', $default ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WPML API hook.
+		try {
+			return new \WP_Query( $args );
+		} finally {
+			// Null restores the language WPML had before the first switch.
+			do_action( 'wpml_switch_language', is_string( $current ) && '' !== $current ? $current : null ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WPML API hook.
+		}
 	}
 
 	/**

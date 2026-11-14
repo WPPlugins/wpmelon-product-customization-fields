@@ -195,13 +195,18 @@ class Groups_Controller extends \WP_REST_Controller {
 	 */
 	public function create_item( $request ) {
 		$params = (array) $request->get_json_params();
+		$fields = $this->sanitizer->sanitize_fields( $params['fields'] ?? [] );
+		$error  = $this->sanitizer->validate_fields( $fields );
+		if ( null !== $error ) {
+			return $error;
+		}
 
 		$group = new Group(
 			0,
 			$this->sanitizer->sanitize_title( $params['title'] ?? '' ),
 			array_key_exists( 'enabled', $params ) ? rest_sanitize_boolean( $params['enabled'] ) : true,
 			$this->repository->next_menu_order(),
-			$this->sanitizer->sanitize_fields( $params['fields'] ?? [] ),
+			$fields,
 			$this->sanitizer->sanitize_assignment( $params['assignment'] ?? null )
 		);
 
@@ -229,6 +234,10 @@ class Groups_Controller extends \WP_REST_Controller {
 		}
 		if ( array_key_exists( 'fields', $params ) ) {
 			$group->fields = $this->sanitizer->sanitize_fields( $params['fields'] );
+			$error         = $this->sanitizer->validate_fields( $group->fields );
+			if ( null !== $error ) {
+				return $error;
+			}
 		}
 		if ( array_key_exists( 'assignment', $params ) ) {
 			$group->assignment = $this->sanitizer->sanitize_assignment( $params['assignment'] );

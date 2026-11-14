@@ -56,11 +56,20 @@ final class Group {
 	public array $fields;
 
 	/**
-	 * Sanitized assignment rules: scope + include/exclude lists.
+	 * Sanitized assignment rules: scope + include/exclude lists, and `roles`
+	 * (`{ mode, list }`, only when saved) for who sees the group.
 	 *
 	 * @var array<string, mixed>
 	 */
 	public array $assignment;
+
+	/**
+	 * Stable id that follows the group across sites (`g_` + random id); empty
+	 * until the repository saves the group. Never reused by two groups of a site.
+	 *
+	 * @var string
+	 */
+	public string $uid;
 
 	/**
 	 * Constructor.
@@ -71,14 +80,35 @@ final class Group {
 	 * @param int                              $menu_order Sort position.
 	 * @param array<int, array<string, mixed>> $fields     Field schemas.
 	 * @param array<string, mixed>             $assignment Assignment rules.
+	 * @param string                           $uid        Stable cross-site id ('' for a new one).
 	 */
-	public function __construct( int $id, string $title, bool $enabled, int $menu_order, array $fields, array $assignment ) {
+	public function __construct( int $id, string $title, bool $enabled, int $menu_order, array $fields, array $assignment, string $uid = '' ) {
 		$this->id         = $id;
 		$this->title      = $title;
 		$this->enabled    = $enabled;
 		$this->menu_order = $menu_order;
 		$this->fields     = $fields;
 		$this->assignment = $assignment;
+		$this->uid        = $uid;
+	}
+
+	/**
+	 * The group's customer role rule, `{ mode: include|exclude, list: string[] }`
+	 * (`@guest` stands for shoppers who aren't logged in), or null when everyone
+	 * sees the group (no rule, or mode `all`). Pro enforces it
+	 * (`wpm_pcf_role_check`); without Pro a group with one is paused.
+	 *
+	 * @return array{mode: string, list: string[]}|null
+	 */
+	public function role_rule(): ?array {
+		$roles = $this->assignment['roles'] ?? null;
+		if ( ! is_array( $roles ) || ! in_array( $roles['mode'] ?? 'all', [ 'include', 'exclude' ], true ) ) {
+			return null;
+		}
+		return [
+			'mode' => (string) $roles['mode'],
+			'list' => array_values( array_filter( (array) ( $roles['list'] ?? [] ), 'is_string' ) ),
+		];
 	}
 
 	/**
@@ -126,6 +156,7 @@ final class Group {
 	public function to_array(): array {
 		return [
 			'id'             => $this->id,
+			'uid'            => $this->uid,
 			'title'          => $this->title,
 			'enabled'        => $this->enabled,
 			'menu_order'     => $this->menu_order,
@@ -147,7 +178,8 @@ final class Group {
 			(bool) ( $data['enabled'] ?? false ),
 			(int) ( $data['menu_order'] ?? 0 ),
 			is_array( $data['fields'] ?? null ) ? $data['fields'] : [],
-			is_array( $data['assignment'] ?? null ) ? $data['assignment'] : self::default_assignment()
+			is_array( $data['assignment'] ?? null ) ? $data['assignment'] : self::default_assignment(),
+			(string) ( $data['uid'] ?? '' )
 		);
 	}
 }

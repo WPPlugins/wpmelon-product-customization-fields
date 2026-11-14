@@ -129,7 +129,8 @@ class Cart_Fees {
 			return;
 		}
 
-		$selection = $this->plugin->selections()->evaluate( $product, $values, $this->plugin->cart_pricing()->base_price( $product ), true );
+		$selections = $this->plugin->selections();
+		$selection  = $selections->evaluate( $product, $values, $this->plugin->cart_pricing()->base_price( $product ), true, Cart_Handler::quantity( $item ), $selections->item_context( $item ) );
 		if ( 0.0 === $selection->once ) {
 			return;
 		}

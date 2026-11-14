@@ -69,11 +69,11 @@ class Date_Field extends Abstract_Field_Type {
 		// YYYY-MM-DD strings compare correctly as strings.
 		if ( is_string( $min ) && $date < $min ) {
 			/* translators: %s: earliest allowed date. */
-			return sprintf( __( 'Choose a date on or after %s.', 'wpmelon-product-customization-fields' ), $this->format( $min ) );
+			return sprintf( __( 'Choose a date on or after %s.', 'wpmelon-product-customization-fields' ), self::display_date( $min ) );
 		}
 		if ( is_string( $max ) && $date > $max ) {
 			/* translators: %s: latest allowed date. */
-			return sprintf( __( 'Choose a date on or before %s.', 'wpmelon-product-customization-fields' ), $this->format( $max ) );
+			return sprintf( __( 'Choose a date on or before %s.', 'wpmelon-product-customization-fields' ), self::display_date( $max ) );
 		}
 		return null;
 	}
@@ -85,7 +85,7 @@ class Date_Field extends Abstract_Field_Type {
 	 * @param array<string, mixed> $field Field schema.
 	 */
 	public function display_value( $value, array $field ): string {
-		return is_string( $value ) ? $this->format( $value ) : '';
+		return is_string( $value ) ? self::display_date( $value ) : '';
 	}
 
 	/**
@@ -112,11 +112,12 @@ class Date_Field extends Abstract_Field_Type {
 	}
 
 	/**
-	 * Formats a YYYY-MM-DD date with the site's date format.
+	 * Formats a YYYY-MM-DD date with the site's date format (Pro's date rules
+	 * name their limits with it too).
 	 *
 	 * @param string $date Date string.
 	 */
-	private function format( string $date ): string {
+	public static function display_date( string $date ): string {
 		$parsed = \DateTimeImmutable::createFromFormat( '!Y-m-d', $date, new \DateTimeZone( 'UTC' ) );
 		if ( false === $parsed ) {
 			return $date;

@@ -109,14 +109,25 @@ abstract class Abstract_Field_Type implements Field_Type {
 		$value = str_replace( $multiline ? "\t" : [ "\t", "\n" ], ' ', $value );
 		$value = (string) preg_replace( $multiline ? '/[\x00-\x09\x0B-\x1F\x7F\x{80}-\x{9F}]/u' : '/[\x00-\x1F\x7F\x{80}-\x{9F}]/u', '', $value );
 
+		return trim( self::without_tags( $value ) );
+	}
+
+	/**
+	 * The tag removal of clean_text(): script and style blocks, then every
+	 * tag-shaped `<[A-Za-z/!?]…>` until none is left, then any `<` still
+	 * followed by a letter, `/`, `!` or `?`. Pro's formula counts characters
+	 * with it, so the storefront preview (which mirrors it) agrees with the
+	 * server on text read from the page.
+	 *
+	 * @param string $value Text.
+	 */
+	public static function without_tags( string $value ): string {
 		$value = (string) preg_replace( '#<(script|style)\b[^>]*>.*?</\1\s*>#is', '', $value );
 		do {
 			$before = $value;
 			$value  = (string) preg_replace( '#<[A-Za-z/!?][^>]*>#', '', $value );
 		} while ( $value !== $before );
-		$value = (string) preg_replace( '#<(?=[A-Za-z/!?])#', '', $value );
-
-		return trim( $value );
+		return (string) preg_replace( '#<(?=[A-Za-z/!?])#', '', $value );
 	}
 
 	/**

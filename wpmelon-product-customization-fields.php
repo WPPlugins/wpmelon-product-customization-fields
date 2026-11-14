@@ -3,7 +3,7 @@
  * Plugin Name: WPMelon Product Customization Fields for WooCommerce
  * Plugin URI: https://wpmelon.com/product-options/
  * Description: Add option fields to WooCommerce products (text, select, swatches, uploads and more), with per-option pricing that flows through cart, checkout, orders and emails.
- * Version: 1.0.0
+ * Version: 1.1.0
  * Author: WPMelon
  * Author URI: https://wpmelon.com/
  * Text Domain: wpmelon-product-customization-fields
@@ -12,7 +12,7 @@
  * Requires PHP: 8.0
  * Requires Plugins: woocommerce
  * WC requires at least: 10.0
- * WC tested up to: 11.2.1
+ * WC tested up to: 11.2.2
  * License: GPLv2 or later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
  *
@@ -25,9 +25,7 @@ defined( 'ABSPATH' ) || exit;
 // exists, the counterpart package loaded first in this request.
 if ( defined( 'WPM_PCF_LOADED' ) ) {
 	( function () {
-		$loaded_label = defined( 'WPM_PCF_PRO' )
-			? __( 'Pro', 'wpmelon-product-customization-fields' )
-			: __( 'Free', 'wpmelon-product-customization-fields' );
+		$pro_is_running = defined( 'WPM_PCF_PRO' );
 
 		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Only detects whether WP's plugin-activation flow included this file; WP core verifies the nonce upstream (wp-admin/plugins.php).
 		$request_action = isset( $_REQUEST['action'] ) ? sanitize_key( wp_unslash( $_REQUEST['action'] ) ) : '';
@@ -37,12 +35,6 @@ if ( defined( 'WPM_PCF_LOADED' ) ) {
 			&& in_array( $request_action, array( 'activate', 'activate-selected' ), true );
 		// phpcs:enable WordPress.Security.NonceVerification.Recommended
 
-		$message = sprintf(
-			/* translators: %s: Free or Pro, whichever version is already active. */
-			__( 'WPMelon Product Customization Fields can\'t be activated because its %s version is already active. Only one version can be active: Free or Pro.', 'wpmelon-product-customization-fields' ),
-			$loaded_label
-		);
-
 		if ( $is_activation_request ) {
 			// WP queued a redirect to its generic "fatal error" page before including
 			// this file; drop it so the wp_die() page below is what the browser shows.
@@ -51,20 +43,43 @@ if ( defined( 'WPM_PCF_LOADED' ) ) {
 				header_remove( 'X-Redirect-By' );
 			}
 
+			$message = $pro_is_running
+				? __( 'The Free version of WPMelon Product Customization Fields can\'t be activated while Pro is active. Deactivate Pro first, then activate the Free version. Your option groups, settings and orders stay, but groups that need Pro features pause until Pro is active again.', 'wpmelon-product-customization-fields' )
+				: __( 'WPMelon Product Customization Fields Pro can\'t be activated while the Free version is active. Deactivate the Free version first, then activate Pro. Your option groups, settings and orders stay.', 'wpmelon-product-customization-fields' );
+
 			wp_die(
 				esc_html( $message ),
 				esc_html__( 'Plugin activation blocked', 'wpmelon-product-customization-fields' ),
 				array(
-					'back_link' => true,
+					'link_url'  => esc_url( self_admin_url( 'plugins.php' ) ),
+					'link_text' => esc_html__( 'Go to the Plugins screen', 'wpmelon-product-customization-fields' ),
 					'response'  => 200,
 				)
 			);
 		}
 
+		// Both flagged active (an activation that never reached wp_die(), such as
+		// WP-CLI). Not the activation text: Pro sorts first in active_plugins, so that
+		// text would tell a Pro store to deactivate Pro.
 		add_action(
 			'admin_notices',
-			static function () use ( $message ) {
-				printf( '<div class="notice notice-error"><p>%s</p></div>', esc_html( $message ) );
+			static function () use ( $pro_is_running ) {
+				$running = $pro_is_running
+					? __( 'Pro', 'wpmelon-product-customization-fields' )
+					: __( 'Free', 'wpmelon-product-customization-fields' );
+
+				printf(
+					'<div class="notice notice-error"><p>%s <a href="%s">%s</a></p></div>',
+					esc_html(
+						sprintf(
+							/* translators: %s: Free or Pro, whichever version is running. */
+							__( 'Both the Free and Pro versions of WPMelon Product Customization Fields are active, and only %s is running. Deactivate the one you don\'t need. Your option groups, settings and orders stay.', 'wpmelon-product-customization-fields' ),
+							$running
+						)
+					),
+					esc_url( self_admin_url( 'plugins.php' ) ),
+					esc_html__( 'Go to the Plugins screen', 'wpmelon-product-customization-fields' )
+				);
 			}
 		);
 	} )();
@@ -72,7 +87,7 @@ if ( defined( 'WPM_PCF_LOADED' ) ) {
 }
 define( 'WPM_PCF_LOADED', true );
 
-define( 'WPM_PCF_VERSION', '1.0.0' );
+define( 'WPM_PCF_VERSION', '1.1.0' );
 define( 'WPM_PCF_PLUGIN_FILE', __FILE__ );
 define( 'WPM_PCF_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'WPM_PCF_PLUGIN_URL', plugin_dir_url( __FILE__ ) );

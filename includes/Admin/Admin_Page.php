@@ -7,6 +7,7 @@
 
 namespace WPMelon\PCF\Admin;
 
+use WPMelon\PCF\Fields\Computed_Field;
 use WPMelon\PCF\Fields\Content_Element;
 use WPMelon\PCF\Fields\Number_Field;
 use WPMelon\PCF\Plugin;
@@ -141,11 +142,12 @@ class Admin_Page {
 		$field_types = [];
 		foreach ( $this->plugin->field_types()->all() as $type ) {
 			$field_types[] = [
-				'type'      => $type->type(),
-				'label'     => $type->label(),
-				'isChoice'  => $type->is_choice(),
-				'isContent' => $type instanceof Content_Element,
-				'isNumber'  => $type instanceof Number_Field,
+				'type'       => $type->type(),
+				'label'      => $type->label(),
+				'isChoice'   => $type->is_choice(),
+				'isContent'  => $type instanceof Content_Element,
+				'isNumber'   => $type instanceof Number_Field,
+				'isComputed' => $type instanceof Computed_Field,
 			];
 		}
 
@@ -165,7 +167,7 @@ class Admin_Page {
 				'decimalSeparator'  => wc_get_price_decimal_separator(),
 				'thousandSeparator' => wc_get_price_thousand_separator(),
 			],
-			'upgradeUrl'     => 'https://wpmelon.com/product-options/',
+			'upgradeOffer'   => Upgrade_Offer::js_config( time() ),
 			'productEditUrl' => admin_url( 'post.php?action=edit&post=' ),
 		];
 

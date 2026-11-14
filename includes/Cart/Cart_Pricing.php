@@ -101,9 +101,10 @@ class Cart_Pricing {
 			return $item;
 		}
 
-		$product   = $item['data'];
-		$base      = $this->base_price( $product );
-		$selection = $this->plugin->selections()->evaluate( $product, $values, $base, true );
+		$product    = $item['data'];
+		$base       = $this->base_price( $product );
+		$selections = $this->plugin->selections();
+		$selection  = $selections->evaluate( $product, $values, $base, true, Cart_Handler::quantity( $item ), $selections->item_context( $item ) );
 
 		if ( 0.0 !== $selection->total ) {
 			// A discount option never makes the line negative.

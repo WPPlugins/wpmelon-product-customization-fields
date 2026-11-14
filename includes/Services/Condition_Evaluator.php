@@ -30,6 +30,13 @@ defined( 'ABSPATH' ) || exit;
  *   greater_than, less_than, at_least (>=), at_most (<=). Both sides are read
  *   like the number field reads input ('.' or ',' decimals, no exponent); an
  *   empty, non-numeric or list value, or a non-numeric rule value, fails all four.
+ * - A rule may read a condition source instead of a field: `<source>:<key>`
+ *   (Pro: `attribute:pa_colour`). Its values come from the context,
+ *   [ source => [ key => value or list ] ], seeded before the first field; a
+ *   key the context doesn't have reads as empty. Source values and the rule
+ *   value of a source rule compare lowercased, so text matches
+ *   case-insensitively in lists too. A source nobody registered pauses the
+ *   group upstream (Selection_Resolver::unsupported_reasons()).
  *
  * Pure: no WordPress calls.
  */
@@ -43,12 +50,21 @@ class Condition_Evaluator {
 	private array $operators;
 
 	/**
+	 * Registered condition sources (from `wpm_pcf_condition_sources`).
+	 *
+	 * @var array<string, bool>
+	 */
+	private array $sources;
+
+	/**
 	 * Constructor.
 	 *
 	 * @param array<string, callable> $extra_operators Additional operators (from `wpm_pcf_condition_operators`).
+	 * @param string[]                $sources         Names of the registered condition sources.
 	 */
-	public function __construct( array $extra_operators = [] ) {
+	public function __construct( array $extra_operators = [], array $sources = [] ) {
 		$this->operators = array_merge( $extra_operators, self::builtin_operators() );
+		$this->sources   = array_fill_keys( array_map( 'strval', $sources ), true );
 	}
 
 	/**
@@ -88,15 +104,36 @@ class Condition_Evaluator {
 	}
 
 	/**
+	 * Whether a condition source is registered.
+	 *
+	 * @param string $source Source name, e.g. `attribute`.
+	 */
+	public function supports_source( string $source ): bool {
+		return isset( $this->sources[ $source ] );
+	}
+
+	/**
+	 * The source a rule target reads (`attribute` for `attribute:pa_colour`),
+	 * or null for a field id (field ids can't contain `:`).
+	 *
+	 * @param string $target Rule target.
+	 */
+	public static function source_of( string $target ): ?string {
+		$colon = strpos( $target, ':' );
+		return false === $colon ? null : substr( $target, 0, $colon );
+	}
+
+	/**
 	 * Visibility of every field.
 	 *
-	 * @param array<int, array<string, mixed>> $fields Field schemas in group order.
-	 * @param array<string, mixed>             $values Normalized values keyed by field id (missing = empty).
+	 * @param array<int, array<string, mixed>> $fields  Field schemas in group order.
+	 * @param array<string, mixed>             $values  Normalized values keyed by field id (missing = empty).
+	 * @param array<string, mixed>             $context Condition source values: [ source => [ key => value or list ] ].
 	 * @return array<string, bool> Field id => visible.
 	 */
-	public function visibility( array $fields, array $values ): array {
+	public function visibility( array $fields, array $values, array $context = [] ): array {
 		$visible   = [];
-		$effective = []; // Values as dependents see them: hidden fields read as empty.
+		$effective = self::seed( $context ); // Values as dependents see them: hidden fields read as empty.
 
 		foreach ( $fields as $field ) {
 			$id       = (string) $field['id'];
@@ -141,8 +178,39 @@ class Condition_Evaluator {
 		if ( ! isset( $this->operators[ $operator ] ) ) {
 			return false;
 		}
-		$value = $effective[ (string) ( $rule['field'] ?? '' ) ] ?? null;
-		return (bool) call_user_func( $this->operators[ $operator ], $value, $rule['value'] ?? null );
+		$target     = (string) ( $rule['field'] ?? '' );
+		$rule_value = $rule['value'] ?? null;
+		if ( null !== self::source_of( $target ) && is_scalar( $rule_value ) ) {
+			$rule_value = mb_strtolower( trim( (string) $rule_value ) );
+		}
+		return (bool) call_user_func( $this->operators[ $operator ], $effective[ $target ] ?? null, $rule_value );
+	}
+
+	/**
+	 * Effective values of the condition sources: `<source>:<key>` => value,
+	 * lowercased (a list item by item), empty as null.
+	 *
+	 * @param array<string, mixed> $context Condition source values.
+	 * @return array<string, mixed>
+	 */
+	private static function seed( array $context ): array {
+		$seeded = [];
+		foreach ( $context as $source => $values ) {
+			if ( ! is_array( $values ) ) {
+				continue;
+			}
+			foreach ( $values as $key => $value ) {
+				if ( is_array( $value ) ) {
+					$value = array_values( array_map( static fn( $item ): string => mb_strtolower( trim( (string) $item ) ), array_filter( $value, 'is_scalar' ) ) );
+				} elseif ( is_scalar( $value ) ) {
+					$value = mb_strtolower( trim( (string) $value ) );
+				} else {
+					$value = null;
+				}
+				$seeded[ $source . ':' . $key ] = self::is_empty( $value ) ? null : $value;
+			}
+		}
+		return $seeded;
 	}
 
 	/**

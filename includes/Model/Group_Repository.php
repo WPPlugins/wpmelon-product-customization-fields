@@ -21,6 +21,8 @@ class Group_Repository {
 	public const POST_TYPE       = 'wpm_pcf_group';
 	public const META_FIELDS     = '_wpm_pcf_fields';
 	public const META_ASSIGNMENT = '_wpm_pcf_assignment';
+	public const META_UID        = '_wpm_pcf_uid';
+	public const UID_PATTERN     = '/^g_[A-Za-z0-9_-]{1,40}$/';
 	public const VERSION_OPTION  = 'wpm_pcf_groups_version';
 	public const PRODUCT_META    = '_wpm_pcf_groups';
 	private const CACHE_GROUP    = 'wpm_pcf';
@@ -125,7 +127,9 @@ class Group_Repository {
 	}
 
 	/**
-	 * Inserts or updates a group. Input must already be sanitized.
+	 * Inserts or updates a group. Input must already be sanitized. The group's
+	 * uid is kept when it is valid and no other group uses it; otherwise the
+	 * group gets a new one (new groups, copies, clashes on import).
 	 *
 	 * @param Group $group Group to save; its id is updated on insert.
 	 * @return Group The saved group.
@@ -133,6 +137,7 @@ class Group_Repository {
 	 */
 	public function save( Group $group ): Group {
 		$previous = $group->id > 0 ? $this->find( $group->id ) : null;
+		$uid      = $this->available_uid( $group->uid, $group->id );
 		$postarr  = [
 			'post_type'   => self::POST_TYPE,
 			'post_title'  => $group->title,
@@ -154,6 +159,7 @@ class Group_Repository {
 		$group->id = (int) $result;
 		update_post_meta( $group->id, self::META_FIELDS, wp_slash( (string) wp_json_encode( $group->fields ) ) );
 		update_post_meta( $group->id, self::META_ASSIGNMENT, wp_slash( (string) wp_json_encode( $group->assignment ) ) );
+		update_post_meta( $group->id, self::META_UID, $uid );
 
 		$this->bump_version();
 
@@ -171,6 +177,48 @@ class Group_Repository {
 		do_action( 'wpm_pcf_group_saved', $saved, $previous );
 
 		return $saved;
+	}
+
+	/**
+	 * Gives a group saved before uids existed its uid, without a full save (the
+	 * schema is untouched, so no `wpm_pcf_group_saved`).
+	 *
+	 * @param Group $group Stored group.
+	 * @return Group The same group, with its uid.
+	 */
+	public function ensure_uid( Group $group ): Group {
+		if ( '' !== $group->uid || $group->id <= 0 ) {
+			return $group;
+		}
+		$group->uid = $this->available_uid( '', $group->id );
+		update_post_meta( $group->id, self::META_UID, $group->uid );
+		$this->bump_version();
+		return $group;
+	}
+
+	/**
+	 * Id of the group that uses a uid, or null.
+	 *
+	 * @param string $uid Uid.
+	 */
+	public function uid_owner( string $uid ): ?int {
+		if ( '' === $uid ) {
+			return null;
+		}
+		// Group counts are small and all() reads the primed meta cache: no meta query.
+		foreach ( $this->all() as $group ) {
+			if ( $group->uid === $uid ) {
+				return $group->id;
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Generates a uid, e.g. `g_k2m9q7xa`.
+	 */
+	public static function generate_uid(): string {
+		return 'g_' . strtolower( wp_generate_password( 8, false, false ) );
 	}
 
 	/**
@@ -264,7 +312,27 @@ class Group_Repository {
 	 * @return int[]
 	 */
 	public function attached_group_ids( \WC_Product $product ): array {
-		$ids = $product->get_meta( self::PRODUCT_META, true );
+		return self::group_ids( $product->get_meta( self::PRODUCT_META, true ) );
+	}
+
+	/**
+	 * Group IDs attached to a product, read by id from the post meta cache
+	 * without loading a product object (catalog overview over many products).
+	 *
+	 * @param int $product_id Parent product id.
+	 * @return int[]
+	 */
+	public function attached_group_ids_for_id( int $product_id ): array {
+		return self::group_ids( get_post_meta( $product_id, self::PRODUCT_META, true ) );
+	}
+
+	/**
+	 * Stored attachment meta as a list of group ids.
+	 *
+	 * @param mixed $ids Stored value.
+	 * @return int[]
+	 */
+	private static function group_ids( $ids ): array {
 		if ( ! is_array( $ids ) ) {
 			return [];
 		}
@@ -296,6 +364,26 @@ class Group_Repository {
 		if ( self::POST_TYPE === get_post_type( $post_id ) ) {
 			$this->bump_version();
 		}
+	}
+
+	/**
+	 * The uid a group may keep: its own when valid and unused by another group,
+	 * a new one otherwise.
+	 *
+	 * @param string $uid      Requested uid.
+	 * @param int    $group_id The group's id (0 when new).
+	 */
+	private function available_uid( string $uid, int $group_id ): string {
+		if ( preg_match( self::UID_PATTERN, $uid ) ) {
+			$owner = $this->uid_owner( $uid );
+			if ( null === $owner || $owner === $group_id ) {
+				return $uid;
+			}
+		}
+		do {
+			$uid = self::generate_uid();
+		} while ( null !== $this->uid_owner( $uid ) );
+		return $uid;
 	}
 
 	/**
@@ -347,7 +435,8 @@ class Group_Repository {
 			'publish' === $post->post_status,
 			(int) $post->menu_order,
 			is_array( $fields ) ? array_values( $fields ) : [],
-			is_array( $assignment ) ? array_replace_recursive( Group::default_assignment(), $assignment ) : Group::default_assignment()
+			is_array( $assignment ) ? array_replace_recursive( Group::default_assignment(), $assignment ) : Group::default_assignment(),
+			(string) get_post_meta( $post->ID, self::META_UID, true )
 		);
 	}
 }

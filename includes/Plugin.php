@@ -28,6 +28,8 @@ use WPMelon\PCF\Model\Group_Repository;
 use WPMelon\PCF\Model\Schema_Sanitizer;
 use WPMelon\PCF\Services\Assignment_Resolver;
 use WPMelon\PCF\Services\Condition_Evaluator;
+use WPMelon\PCF\Services\Group_Exporter;
+use WPMelon\PCF\Services\Group_Importer;
 use WPMelon\PCF\Services\Price_Calculator;
 use WPMelon\PCF\Services\Price_Display;
 use WPMelon\PCF\Services\Selection_Resolver;
@@ -105,8 +107,10 @@ final class Plugin {
 	 * Registers REST controllers (filterable for Pro).
 	 */
 	public function register_rest_routes(): void {
+		$groups      = new REST\Groups_Controller( $this->groups(), $this->sanitizer(), $this->selections() );
 		$controllers = [
-			new REST\Groups_Controller( $this->groups(), $this->sanitizer(), $this->selections() ),
+			$groups,
+			new REST\Group_Transfer_Controller( $this->group_exporter(), $this->group_importer(), $groups ),
 			new REST\Lookup_Controller(),
 			new REST\Uploads_Controller( $this->selections(), $this->uploads(), new Upload_Validator() ),
 			new REST\Settings_Controller( $this->settings() ),
@@ -132,6 +136,23 @@ final class Plugin {
 	 */
 	public function groups(): Group_Repository {
 		return $this->service( 'groups', static fn() => new Group_Repository() );
+	}
+
+	/**
+	 * JSON export of groups.
+	 */
+	public function group_exporter(): Group_Exporter {
+		return $this->service( 'group_exporter', fn() => new Group_Exporter( $this->groups(), $this->translations() ) );
+	}
+
+	/**
+	 * JSON import of groups.
+	 */
+	public function group_importer(): Group_Importer {
+		return $this->service(
+			'group_importer',
+			fn() => new Group_Importer( $this->groups(), $this->sanitizer(), $this->selections(), $this->field_types() )
+		);
 	}
 
 	/**
@@ -215,16 +236,49 @@ final class Plugin {
 	public function conditions(): Condition_Evaluator {
 		return $this->service(
 			'conditions',
-			static function () {
+			function () {
 				/**
 				 * Filters additional condition operators: name => fn( mixed $value, mixed $rule_value ): bool.
 				 *
 				 * @param array<string, callable> $operators Extra operators.
 				 */
 				$extra = (array) apply_filters( 'wpm_pcf_condition_operators', [] );
-				return new Condition_Evaluator( array_filter( $extra, 'is_callable' ) );
+				return new Condition_Evaluator( array_filter( $extra, 'is_callable' ), array_keys( $this->condition_sources() ) );
 			}
 		);
+	}
+
+	/**
+	 * Condition sources (`wpm_pcf_condition_sources`): what a rule can read
+	 * besides the group's fields, by name.
+	 *
+	 * @return array<string, callable>
+	 */
+	public function condition_sources(): array {
+		return $this->service(
+			'condition_sources',
+			static function () {
+				/**
+				 * Filters the condition sources: name => fn( \WC_Product $product, ?array $chosen ): ?array.
+				 *
+				 * A rule `<name>:<key>` reads the key from the provider's values. `$chosen`
+				 * holds the variation attributes picked in WooCommerce's form
+				 * (`attribute_<slug>` => value; [] when nothing is picked, null when not
+				 * known); a provider returns null when its values depend on picks that
+				 * aren't known. Pro: `attribute`.
+				 *
+				 * @param array<string, callable> $sources Sources.
+				 */
+				$sources = (array) apply_filters( 'wpm_pcf_condition_sources', [] );
+				return new \ArrayObject(
+					array_filter(
+						$sources,
+						static fn( $provider, $name ): bool => is_string( $name ) && 1 === preg_match( '/^[a-z][a-z0-9_]{0,40}$/', $name ) && is_callable( $provider ),
+						ARRAY_FILTER_USE_BOTH
+					)
+				);
+			}
+		)->getArrayCopy();
 	}
 
 	/**
@@ -238,7 +292,22 @@ final class Plugin {
 	 * Which groups apply to a product.
 	 */
 	public function assignment(): Assignment_Resolver {
-		return $this->service( 'assignment', fn() => new Assignment_Resolver( $this->groups(), $this->translations() ) );
+		return $this->service(
+			'assignment',
+			function () {
+				/**
+				 * Filters the check of a group's customer role rule:
+				 * fn( array $rule, int $user_id ): bool, or null. `$rule` is
+				 * Group::role_rule() (mode `include` or `exclude`), `$user_id` the
+				 * shopper (0 for a guest). Without one, a group with such a rule is
+				 * paused (`assignment:roles`). Pro: User_Roles.
+				 *
+				 * @param callable|null $check Role check.
+				 */
+				$check = apply_filters( 'wpm_pcf_role_check', null );
+				return new Assignment_Resolver( $this->groups(), $this->translations(), is_callable( $check ) ? $check : null );
+			}
+		);
 	}
 
 	/**
@@ -247,7 +316,7 @@ final class Plugin {
 	public function selections(): Selection_Resolver {
 		return $this->service(
 			'selections',
-			fn() => new Selection_Resolver( $this->assignment(), $this->field_types(), $this->conditions(), $this->prices(), $this->translations() )
+			fn() => new Selection_Resolver( $this->assignment(), $this->field_types(), $this->conditions(), $this->prices(), $this->translations(), $this->condition_sources() )
 		);
 	}
 

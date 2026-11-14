@@ -9,6 +9,7 @@ namespace WPMelon\PCF\Order;
 
 use WPMelon\PCF\Cart\Cart_Fees;
 use WPMelon\PCF\Cart\Cart_Handler;
+use WPMelon\PCF\Fields\Computed_Field;
 use WPMelon\PCF\Fields\File_Field;
 use WPMelon\PCF\Fields\Text_Field;
 use WPMelon\PCF\Fields\Unlinked_Value;
@@ -26,10 +27,14 @@ defined( 'ABSPATH' ) || exit;
  * - one visible meta per filled field, key = field label, value = display
  *   value + price, e.g. "Premium (+€4.50)". WooCommerce shows these in the
  *   admin order view, emails, My Account and most invoice plugins;
- * - one hidden `_wpm_pcf` snapshot with ids, labels, raw values, amounts and
- *   the price basis, for support, "Order again" and future features. Its
- *   amounts are as the merchant set them; `display_factor` is the price
- *   filter's conversion that the visible amounts include (1 without one).
+ * - one hidden `_wpm_pcf` snapshot with ids, labels, raw values, amounts,
+ *   the price spec of each part (a formula's expression) and the price
+ *   basis, for support, "Order again" and future features. Its amounts are
+ *   as the merchant set them; `display_factor` is the price filter's
+ *   conversion that the visible amounts include (1 without one).
+ *
+ * A computed line (price formula) has no value of its own: its visible meta
+ * is the amount alone, e.g. "Glass cut to size: €27.00".
  *
  * The visible meta holds plain text. WooCommerce displays item meta through
  * wp_kses_post(), so display_meta_value() escapes our values first; values of
@@ -103,7 +108,7 @@ class Order_Item_Handler {
 
 		$product   = $values['data'];
 		$base      = $this->plugin->cart_pricing()->base_price( $product );
-		$selection = $this->plugin->selections()->evaluate( $product, $raw, $base, true );
+		$selection = $this->plugin->selections()->evaluate( $product, $raw, $base, true, Cart_Handler::quantity( $values ), $this->plugin->selections()->item_context( $values ) );
 		$display   = $this->plugin->price_display();
 		$factor    = $this->plugin->cart_pricing()->display_factor( $product );
 		$lines     = [];
@@ -111,8 +116,13 @@ class Order_Item_Handler {
 		$order_id  = $order instanceof \WC_Order ? $order->get_id() : 0;
 
 		foreach ( $selection->lines as $line ) {
+			$type = $this->plugin->field_types()->get( (string) $line['type'] );
 			// Visible amounts are converted like the line; the snapshot keeps them unconverted.
-			$text = (string) $line['display'] . $display->amount_suffix( $product, (float) $line['amount'] * $factor, (float) $line['once'] * $factor );
+			$amount = (float) $line['amount'] * $factor;
+			$once   = (float) $line['once'] * $factor;
+			$text   = $type instanceof Computed_Field
+				? $display->amount_text( $product, $amount, $once )
+				: (string) $line['display'] . $display->amount_suffix( $product, $amount, $once, $display->notes( $line ) );
 			$item->add_meta_data( (string) $line['label'], $text );
 			$entry = [
 				'group_id' => (int) $line['group_id'],
@@ -130,12 +140,12 @@ class Order_Item_Handler {
 						'label'     => (string) $part['label'],
 						'amount'    => wc_format_decimal( (float) $part['amount'] ),
 						'charge'    => (string) $part['charge'],
+						'spec'      => (array) $part['spec'],
 					],
 					(array) $line['parts']
 				),
 			];
 
-			$type = $this->plugin->field_types()->get( (string) $line['type'] );
 			if ( $type instanceof File_Field ) {
 				$record   = $type->record( $line['value'] );
 				$attached = null === $record ? null : $this->plugin->uploads()->attach_to_order( $line['value'], $order_id );
@@ -325,6 +335,27 @@ class Order_Item_Handler {
 	}
 
 	/**
+	 * The variation attributes an order line was bought with, as WooCommerce
+	 * rebuilds them for "Order again" (`attribute_<slug>` => value).
+	 *
+	 * @param \WC_Order_Item_Product $item Order line item.
+	 * @return array<string, string>
+	 */
+	private static function bought_attributes( \WC_Order_Item_Product $item ): array {
+		$attributes = [];
+		foreach ( $item->get_meta_data() as $meta ) {
+			$key   = (string) $meta->key;
+			$value = is_scalar( $meta->value ) ? (string) $meta->value : '';
+			if ( taxonomy_is_product_attribute( $key ) ) {
+				$attributes[ 'attribute_' . sanitize_title( $key ) ] = sanitize_title( $value );
+			} elseif ( meta_is_product_attribute( $key, $value, $item->get_product_id() ) ) {
+				$attributes[ 'attribute_' . sanitize_title( $key ) ] = html_entity_decode( wc_clean( $value ), ENT_QUOTES, get_bloginfo( 'charset' ) );
+			}
+		}
+		return $attributes;
+	}
+
+	/**
 	 * Keeps the snapshot and the fee origin out of the admin item meta list.
 	 *
 	 * @param mixed $keys Hidden meta keys.
@@ -340,7 +371,8 @@ class Order_Item_Handler {
 
 	/**
 	 * "Order again" re-adds the line with its selections, re-evaluated against
-	 * the current groups. Each uploaded file is copied to a new upload in the
+	 * the current groups and the variation attributes the line was bought with.
+	 * Each uploaded file is copied to a new upload in the
 	 * current session, so the new order owns its own file. WooCommerce then runs add-to-cart validation (which
 	 * rejects the line when a required field is now missing) but not
 	 * `woocommerce_add_cart_item_data`, so only clean values are passed on.
@@ -359,7 +391,8 @@ class Order_Item_Handler {
 			return $cart_item_data;
 		}
 
-		$values = $this->plugin->selections()->evaluate( $product, $this->copy_files( $snapshot ) )->values;
+		$selections = $this->plugin->selections();
+		$values     = $selections->evaluate( $product, $this->copy_files( $snapshot ), null, false, 1.0, $selections->context( $product, self::bought_attributes( $item ) ) ?? [] )->values;
 		if ( [] !== $values ) {
 			$cart_item_data[ Cart_Handler::KEY ] = [
 				'v'      => 1,

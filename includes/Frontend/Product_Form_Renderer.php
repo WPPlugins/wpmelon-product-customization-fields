@@ -8,10 +8,12 @@
 namespace WPMelon\PCF\Frontend;
 
 use WPMelon\PCF\Fields\Abstract_Choice_Field;
+use WPMelon\PCF\Fields\Computed_Field;
 use WPMelon\PCF\Fields\Content_Element;
 use WPMelon\PCF\Fields\File_Field;
 use WPMelon\PCF\Model\Group;
 use WPMelon\PCF\Plugin;
+use WPMelon\PCF\Services\Condition_Evaluator;
 use WPMelon\PCF\Services\Price_Calculator;
 use WPMelon\PCF\Services\Price_Display;
 
@@ -81,7 +83,7 @@ class Product_Form_Renderer {
 		if ( '' === $html ) {
 			return;
 		}
-		Frontend_Assets::enqueue();
+		Frontend_Assets::enqueue( $product );
 		echo $html; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- every part is escaped where it is built.
 	}
 
@@ -102,6 +104,7 @@ class Product_Form_Renderer {
 
 		$this->instances[ $product_id ] = $instance;
 		$posted                         = self::posted_values( $product_id );
+		$context                        = $this->plugin->selections()->context( $product, self::chosen_attributes( $product, null !== $posted ) ) ?? [];
 
 		$html = sprintf(
 			'<div class="wpm-pcf" data-wpm-pcf="%1$d"><input type="hidden" name="%2$s" value="%1$d" />',
@@ -110,13 +113,13 @@ class Product_Form_Renderer {
 		);
 
 		foreach ( $groups as $group ) {
-			$html .= $this->render_group( $product, $group, $posted, $prefix );
+			$html .= $this->render_group( $product, $group, $posted, $prefix, $context );
 		}
 
 		$html .= '<div class="wpm-pcf-totals" aria-live="polite" hidden></div>';
 		$html .= sprintf(
 			'<script type="application/json" class="wpm-pcf-config">%s</script>',
-			wp_json_encode( $this->config( $product, $groups ), JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE )
+			wp_json_encode( $this->config( $product, $groups, $context ), JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE )
 		);
 
 		return $html . '</div>';
@@ -146,14 +149,42 @@ class Product_Form_Renderer {
 	}
 
 	/**
+	 * Variation attributes the form starts with, as WooCommerce preselects
+	 * them: the re-posted ones after a failed add-to-cart, else the product's
+	 * defaults (`attribute_<slug>` => value). The storefront runtime reads the
+	 * live picks; this only sets the visibility the page is printed with.
+	 *
+	 * @param \WC_Product $product  Product.
+	 * @param bool        $reposted Whether the form was posted for this product.
+	 * @return array<string, string>
+	 */
+	private static function chosen_attributes( \WC_Product $product, bool $reposted ): array {
+		$chosen = [];
+		foreach ( $product->get_default_attributes() as $name => $value ) {
+			$chosen[ 'attribute_' . sanitize_title( (string) $name ) ] = (string) $value;
+		}
+		if ( $reposted ) {
+			// phpcs:disable WordPress.Security.NonceVerification.Missing -- see posted_values(); only read to preselect, normalized by the condition source.
+			foreach ( $_POST as $key => $value ) {
+				if ( is_string( $key ) && str_starts_with( $key, 'attribute_' ) && is_scalar( $value ) ) {
+					$chosen[ sanitize_title( $key ) ] = sanitize_text_field( wp_unslash( (string) $value ) );
+				}
+			}
+			// phpcs:enable WordPress.Security.NonceVerification.Missing
+		}
+		return $chosen;
+	}
+
+	/**
 	 * One group's fields.
 	 *
-	 * @param \WC_Product              $product Product.
-	 * @param Group                    $group   Group.
-	 * @param array<mixed, mixed>|null $posted  Re-posted values, or null for defaults.
-	 * @param string                   $prefix  DOM id prefix.
+	 * @param \WC_Product                         $product Product.
+	 * @param Group                               $group   Group.
+	 * @param array<mixed, mixed>|null            $posted  Re-posted values, or null for defaults.
+	 * @param string                              $prefix  DOM id prefix.
+	 * @param array<string, array<string, mixed>> $context Condition source values.
 	 */
-	private function render_group( \WC_Product $product, Group $group, ?array $posted, string $prefix ): string {
+	private function render_group( \WC_Product $product, Group $group, ?array $posted, string $prefix, array $context ): string {
 		$types  = $this->plugin->field_types();
 		$fields = $this->plugin->selections()->fields_of( $group );
 		$values = [];
@@ -168,7 +199,7 @@ class Product_Form_Renderer {
 			$values[ $field['id'] ] = null === $type ? null : $type->normalize( $raw, $field );
 		}
 
-		$visible = $this->plugin->conditions()->visibility( $fields, $values );
+		$visible = $this->plugin->conditions()->visibility( $fields, $values, $context );
 		$html    = sprintf( '<div class="wpm-pcf-group" data-group="%d">', $group->id );
 
 		foreach ( $fields as $field ) {
@@ -205,18 +236,31 @@ class Product_Form_Renderer {
 			);
 		}
 
+		if ( $type instanceof Computed_Field ) {
+			// No input: the live total shows its amount; conditions can still hide it.
+			return sprintf(
+				'<div class="wpm-pcf-field wpm-pcf-field--%1$s wpm-pcf-field--computed" data-field="%2$s" data-type="%1$s"%3$s>%4$s</div>',
+				esc_attr( (string) $field['type'] ),
+				esc_attr( (string) $field['id'] ),
+				$visible ? '' : ' hidden',
+				$type->render_control( $field, $value, [] )
+			);
+		}
+
 		$display     = $this->plugin->price_display();
 		$dom_id      = $prefix . '-' . $group->id . '-' . $field['id'];
 		$required    = ! empty( $field['required'] );
 		$description = (string) ( $field['description'] ?? '' );
 		$desc_id     = '' !== $description ? $dom_id . '-desc' : '';
+		$hint        = self::hint( $field, $product );
+		$hint_id     = '' !== $hint ? $dom_id . '-hint' : '';
 		$error_id    = $dom_id . '-error';
 		$as_group    = $type instanceof Abstract_Choice_Field ? $type->renders_group() : false;
 
 		$ctx = [
 			'name'        => sprintf( '%s[%d][%s]', self::INPUT, $group->id, $field['id'] ),
 			'id'          => $dom_id,
-			'describedby' => trim( $desc_id . ' ' . $error_id ),
+			'describedby' => trim( implode( ' ', array_filter( [ $desc_id, $hint_id, $error_id ] ) ) ),
 			'required'    => $required,
 			// Flat amounts are shown with the product's tax class. On a variable
 			// product that is the parent's until a variation is chosen; the
@@ -252,11 +296,34 @@ class Product_Form_Renderer {
 		if ( '' !== $description ) {
 			$html .= sprintf( '<p class="wpm-pcf-field__description" id="%s">%s</p>', esc_attr( $desc_id ), nl2br( esc_html( $description ) ) );
 		}
+		if ( '' !== $hint ) {
+			$html .= sprintf( '<p class="wpm-pcf-field__hint" id="%s">%s</p>', esc_attr( $hint_id ), esc_html( $hint ) );
+		}
 
 		$html .= $type->render_control( $field, $value, $ctx );
 		$html .= sprintf( '<p class="wpm-pcf-field__error" id="%s" hidden></p>', esc_attr( $error_id ) );
 
 		return $html . '</' . $wrapper_tag . '>';
+	}
+
+	/**
+	 * A short rule shown under the field's label and description, before its
+	 * control (Pro: "Choose 2 to 4"), from `wpm_pcf_field_hint`; '' for none.
+	 *
+	 * @param array<string, mixed> $field   Field schema.
+	 * @param \WC_Product          $product Product.
+	 */
+	private static function hint( array $field, \WC_Product $product ): string {
+		/**
+		 * Filters the plain-text hint printed under a field's label and
+		 * description, before its control. '' prints nothing.
+		 *
+		 * @param string               $hint    Hint so far ('').
+		 * @param array<string, mixed> $field   Field schema (translated).
+		 * @param \WC_Product          $product Product whose options render.
+		 */
+		$hint = apply_filters( 'wpm_pcf_field_hint', '', $field, $product );
+		return is_string( $hint ) ? trim( $hint ) : '';
 	}
 
 	/**
@@ -275,13 +342,38 @@ class Product_Form_Renderer {
 	}
 
 	/**
+	 * The condition source values the groups' rules read, and no others.
+	 *
+	 * @param Group[]                             $groups  Groups.
+	 * @param array<string, array<string, mixed>> $context Condition source values.
+	 * @return array<string, array<string, mixed>>
+	 */
+	private function named_context( array $groups, array $context ): array {
+		$named = [];
+		foreach ( $groups as $group ) {
+			foreach ( $this->plugin->selections()->fields_of( $group ) as $field ) {
+				foreach ( (array) ( $field['conditions']['rules'] ?? [] ) as $rule ) {
+					$target = (string) ( $rule['field'] ?? '' );
+					$source = Condition_Evaluator::source_of( $target );
+					$key    = substr( $target, strlen( (string) $source ) + 1 );
+					if ( null !== $source && array_key_exists( $key, $context[ $source ] ?? [] ) ) {
+						$named[ $source ][ $key ] = $context[ $source ][ $key ];
+					}
+				}
+			}
+		}
+		return $named;
+	}
+
+	/**
 	 * Data for the storefront runtime.
 	 *
-	 * @param \WC_Product $product Product.
-	 * @param Group[]     $groups  Groups.
+	 * @param \WC_Product                         $product Product.
+	 * @param Group[]                             $groups  Groups.
+	 * @param array<string, array<string, mixed>> $context Condition source values the page starts with.
 	 * @return array<string, mixed>
 	 */
-	private function config( \WC_Product $product, array $groups ): array {
+	private function config( \WC_Product $product, array $groups, array $context ): array {
 		$display    = $this->plugin->price_display();
 		$variations = [];
 
@@ -309,7 +401,7 @@ class Product_Form_Renderer {
 						'price' => $option['price'] ?? [ 'type' => 'none' ],
 					];
 				}
-				$fields[] = [
+				$entry = [
 					'id'         => (string) $field['id'],
 					'type'       => (string) $field['type'],
 					'required'   => ! empty( $field['required'] ),
@@ -318,6 +410,24 @@ class Product_Form_Renderer {
 					'options'    => $options,
 					'conditions' => $field['conditions'] ?? null,
 				];
+				if ( $type instanceof Computed_Field ) {
+					$entry['computed'] = true;
+					$entry['row']      = $type->shows_amount( $field ) ? (string) $field['label'] : null;
+				}
+				/**
+				 * Filters a field's entry in the storefront config, so the owner of a
+				 * rule on it (Pro) can add the data its storefront code needs. The id
+				 * and type can't change.
+				 *
+				 * @param array<string, mixed> $entry   Config entry.
+				 * @param array<string, mixed> $field   Field schema (translated).
+				 * @param \WC_Product          $product Product whose options render.
+				 */
+				$filtered = apply_filters( 'wpm_pcf_frontend_field', $entry, $field, $product );
+				if ( is_array( $filtered ) && ( $filtered['id'] ?? null ) === $entry['id'] && ( $filtered['type'] ?? null ) === $entry['type'] ) {
+					$entry = $filtered;
+				}
+				$fields[] = $entry;
 			}
 			$config_groups[] = [
 				'id'     => $group->id,
@@ -344,6 +454,9 @@ class Product_Form_Renderer {
 				'thousandSeparator' => wc_get_price_thousand_separator(),
 			],
 			'groups'     => $config_groups,
+			// Condition source values the rules name (no others: an attribute may be private); a source's
+			// storefront reader overrides them with the live picks.
+			'context'    => (object) array_map( static fn( array $values ): object => (object) $values, $this->named_context( $groups, $context ) ),
 			'uploads'    => [
 				'url'       => rest_url( 'wpm-pcf/v1/uploads' ),
 				'nonceUrl'  => rest_url( 'wpm-pcf/v1/uploads/nonce' ),

@@ -60,6 +60,15 @@ final class Selection {
 	public bool $stale = false;
 
 	/**
+	 * True when stale because a group the line has values for doesn't apply to
+	 * this customer (its customer role rule leaves them out): the shopper logged
+	 * in or out since adding it.
+	 *
+	 * @var bool
+	 */
+	public bool $account_changed = false;
+
+	/**
 	 * Whether there are no errors.
 	 */
 	public function is_valid(): bool {

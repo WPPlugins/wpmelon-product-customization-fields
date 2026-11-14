@@ -76,7 +76,9 @@ class Price_Display {
 	/**
 	 * Plain-text suffix for an option or field price spec on the product page:
 	 * " (+€4.50)", " (+10%)", " (+€5.00 one-time fee)" for a spec charged once
-	 * per cart line, or "" when it costs nothing (or the type is unknown).
+	 * per cart line, or "" when it costs nothing. Another type with a non-zero
+	 * amount gets the text of `wpm_pcf_price_suffix` (Pro: " (+€0.50 per
+	 * letter)"), or "" when nothing answers.
 	 *
 	 * @param \WC_Product          $product Product.
 	 * @param array<string, mixed> $spec    Price spec.
@@ -92,6 +94,18 @@ class Price_Display {
 		} elseif ( 'percent' === $type ) {
 			$percent = ltrim( trim( (string) ( $spec['amount'] ?? '' ) ), '+-' );
 			$text    = ( $amount < 0 ? '-' : '+' ) . wc_format_localized_decimal( $percent ) . '%';
+		} elseif ( 'none' !== $type ) {
+			/**
+			 * Filters the text after a field's or option's label for a price type
+			 * Free doesn't format (plain text, without the brackets; '' shows
+			 * nothing). Only asked for a spec with a non-zero amount.
+			 *
+			 * @param string               $text    Text, '' by default.
+			 * @param array<string, mixed> $spec    Price spec.
+			 * @param \WC_Product          $product Product.
+			 */
+			$text = apply_filters( 'wpm_pcf_price_suffix', '', $spec, $product );
+			return is_string( $text ) && '' !== $text ? ' (' . $text . ')' : '';
 		} else {
 			return '';
 		}
@@ -101,13 +115,15 @@ class Price_Display {
 	/**
 	 * Plain-text suffix for computed amounts in the cart or an order:
 	 * " (+€4.50)", " (+€5.00 one-time fee)", both as " (+€4.50, +€5.00
-	 * one-time fee)", or "" when both are zero.
+	 * one-time fee)", or "" when both are zero. Notes follow the amounts
+	 * (" (+€3.50, 12 letters)"); with no amount there is no suffix at all.
 	 *
 	 * @param \WC_Product $product Product or variation.
 	 * @param float       $amount  Unit amount on the price-entry basis.
 	 * @param float       $once    Once-per-line amount on the price-entry basis.
+	 * @param string[]    $notes   Plain-text notes (notes()).
 	 */
-	public function amount_suffix( \WC_Product $product, float $amount, float $once = 0.0 ): string {
+	public function amount_suffix( \WC_Product $product, float $amount, float $once = 0.0, array $notes = [] ): string {
 		$parts = [];
 		if ( 0.0 !== $amount ) {
 			$parts[] = $this->signed_money( $this->to_display( $product, $amount, 'cart' ) );
@@ -115,7 +131,47 @@ class Price_Display {
 		if ( 0.0 !== $once ) {
 			$parts[] = $this->once_text( $this->signed_money( $this->to_display( $product, $once, 'cart' ) ) );
 		}
-		return [] === $parts ? '' : ' (' . implode( ', ', $parts ) . ')';
+		return [] === $parts ? '' : ' (' . implode( ', ', array_merge( $parts, $notes ) ) . ')';
+	}
+
+	/**
+	 * Notes shown after a line's amounts in the cart, checkout, order and
+	 * emails, from `wpm_pcf_price_notes` (Pro: "12 letters"). Non-empty
+	 * strings only.
+	 *
+	 * @param array<string, mixed> $line Line from Selection_Resolver::evaluate().
+	 * @return string[]
+	 */
+	public function notes( array $line ): array {
+		/**
+		 * Filters the notes after a line's amounts: short plain-text strings,
+		 * such as why the amount is what it is ("12 letters").
+		 *
+		 * @param string[]             $notes Notes, none by default.
+		 * @param array<string, mixed> $line  Line: group_id, field_id, type, label, value, parts (each with its spec), amount, once.
+		 */
+		$notes = apply_filters( 'wpm_pcf_price_notes', [], $line );
+		return is_array( $notes ) ? array_values( array_filter( $notes, static fn( $note ): bool => is_string( $note ) && '' !== $note ) ) : [];
+	}
+
+	/**
+	 * Plain-text amounts of a computed line (a price formula) in the cart or an
+	 * order, where the amount is the whole value: "€27.00", "-€2.00", "€5.00
+	 * one-time fee", both as "€27.00, €5.00 one-time fee", or "€0.00".
+	 *
+	 * @param \WC_Product $product Product or variation.
+	 * @param float       $amount  Unit amount on the price-entry basis.
+	 * @param float       $once    Once-per-line amount on the price-entry basis.
+	 */
+	public function amount_text( \WC_Product $product, float $amount, float $once = 0.0 ): string {
+		$parts = [];
+		if ( 0.0 !== $amount || 0.0 === $once ) {
+			$parts[] = $this->money( $this->to_display( $product, $amount, 'cart' ) );
+		}
+		if ( 0.0 !== $once ) {
+			$parts[] = $this->once_text( $this->money( $this->to_display( $product, $once, 'cart' ) ) );
+		}
+		return implode( ', ', $parts );
 	}
 
 	/**
