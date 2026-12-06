@@ -23,9 +23,9 @@ defined( 'ABSPATH' ) || exit;
 class Store_Api_Handler {
 
 	/**
-	 * Extension namespace in the request.
+	 * Store API extension key in the request (`extensions['wpm-pcf']`).
 	 */
-	public const NAMESPACE = 'wpm-pcf';
+	public const EXTENSION_KEY = 'wpm-pcf';
 
 	/**
 	 * Registers hooks.
@@ -46,7 +46,7 @@ class Store_Api_Handler {
 			return $data;
 		}
 		$extensions = $request->get_param( 'extensions' );
-		$values     = is_array( $extensions ) ? ( $extensions[ self::NAMESPACE ]['values'] ?? null ) : null;
+		$values     = is_array( $extensions ) ? ( $extensions[ self::EXTENSION_KEY ]['values'] ?? null ) : null;
 		if ( ! is_array( $values ) ) {
 			return $data;
 		}

@@ -2,9 +2,9 @@
 Contributors: wpmelon
 Tags: product options, product addons, woocommerce, custom fields, swatches
 Requires at least: 6.5
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 8.0
-Stable tag: 1.1.0
+Stable tag: 1.2.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -161,6 +161,13 @@ They stay, unless you turn on "Remove all data when the plugin is deleted" under
 
 == Changelog ==
 
+= 1.2.0 - 2026-12-05 =
+* Added: Help is one click away. Each part of the option group editor (prices, conditions, file uploads, where a group appears) and the product's "Product options" tab now link to the matching step-by-step guide on wpmelon.com, and a Help link opens all the guides.
+* Added: The Settings tab lists WPMelon's other plugins, shows whether each one is already installed, and links to wpmelon.com.
+* Fixed: The product page now reads customers' text exactly as checkout does, so the fields shown, the required checks and the price now match what lands on the order. This includes text pasted with a hidden space at the start or end, which is common when copying from Word or a web page.
+* Fixed: Ready for PHP 8.6. No more warnings in your site's error log, and number fields read customers' answers as on older PHP versions.
+* Changed: Tested with WordPress 7.2 and WooCommerce 11.3.
+
 = 1.1.0 =
 * Added: Import and export option groups as JSON files under Products → Product Options, to copy groups from a staging site to the live site or between stores. Imported groups start disabled, and keep only the products, categories and tags that match on the new site.
 * Added: Pro is available. The Add field menu, the price type lists, the condition rules and the field settings show Pro's features where they would appear, marked Pro, and the upgrade dialog shows the prices.
@@ -173,3 +180,8 @@ They stay, unless you turn on "Remove all data when the plugin is deleted" under
 
 = 1.0.0 =
 * First release.
+
+== Upgrade Notice ==
+
+= 1.2.0 =
+Step-by-step guides one click away from each setting, and the product page now matches checkout for text pasted with hidden spaces. Ready for PHP 8.6.

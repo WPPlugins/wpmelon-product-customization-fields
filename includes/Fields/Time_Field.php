@@ -63,7 +63,8 @@ class Time_Field extends Abstract_Field_Type implements Unlinked_Value {
 	 * @return string|null
 	 */
 	public function normalize( $raw, array $field ) {
-		$text = sanitize_text_field( $this->scalar_string( $raw ) );
+		// sanitize_line(): an edge form feed goes on every PHP version (browsers never send one from this input).
+		$text = self::sanitize_line( $this->scalar_string( $raw ) );
 		if ( '' === $text ) {
 			return null;
 		}
@@ -158,7 +159,7 @@ class Time_Field extends Abstract_Field_Type implements Unlinked_Value {
 	 * @param mixed $raw Raw value.
 	 */
 	public static function parse_time( $raw ): ?string {
-		if ( ! is_string( $raw ) || ! preg_match( '/^([01]?\d|2[0-3]):([0-5]\d)(?::00(?:\.0{1,3})?)?$/', trim( $raw ), $m ) ) {
+		if ( ! is_string( $raw ) || ! preg_match( '/^([01]?\d|2[0-3]):([0-5]\d)(?::00(?:\.0{1,3})?)?$/', trim( $raw, self::PHP_TRIM_CHARS ), $m ) ) {
 			return null;
 		}
 		return sprintf( '%02d:%s', (int) $m[1], $m[2] );

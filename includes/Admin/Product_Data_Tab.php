@@ -109,9 +109,12 @@ class Product_Data_Tab {
 		}
 		echo '</p>';
 		printf(
-			'<p class="form-field"><label></label><a href="%s">%s</a></p>',
+			'<p class="form-field"><label></label><a href="%1$s">%2$s</a> &middot; <a href="%3$s" target="_blank" rel="noopener noreferrer">%4$s<span class="screen-reader-text"> %5$s</span></a></p>',
 			esc_url( Admin_Page::url() ),
-			esc_html__( 'Manage option groups', 'wpmelon-product-customization-fields' )
+			esc_html__( 'Manage option groups', 'wpmelon-product-customization-fields' ),
+			esc_url( Guides::url( 'assignment', 'product-tab' ) ),
+			esc_html__( 'Assigning groups guide', 'wpmelon-product-customization-fields' ),
+			esc_html__( '(opens in a new tab)', 'wpmelon-product-customization-fields' )
 		);
 		echo '</div></div>';
 	}

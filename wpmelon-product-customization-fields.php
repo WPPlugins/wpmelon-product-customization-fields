@@ -3,7 +3,7 @@
  * Plugin Name: WPMelon Product Customization Fields for WooCommerce
  * Plugin URI: https://wpmelon.com/product-options/
  * Description: Add option fields to WooCommerce products (text, select, swatches, uploads and more), with per-option pricing that flows through cart, checkout, orders and emails.
- * Version: 1.1.0
+ * Version: 1.2.0
  * Author: WPMelon
  * Author URI: https://wpmelon.com/
  * Text Domain: wpmelon-product-customization-fields
@@ -12,7 +12,7 @@
  * Requires PHP: 8.0
  * Requires Plugins: woocommerce
  * WC requires at least: 10.0
- * WC tested up to: 11.2.2
+ * WC tested up to: 11.3.0
  * License: GPLv2 or later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
  *
@@ -87,7 +87,7 @@ if ( defined( 'WPM_PCF_LOADED' ) ) {
 }
 define( 'WPM_PCF_LOADED', true );
 
-define( 'WPM_PCF_VERSION', '1.1.0' );
+define( 'WPM_PCF_VERSION', '1.2.0' );
 define( 'WPM_PCF_PLUGIN_FILE', __FILE__ );
 define( 'WPM_PCF_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'WPM_PCF_PLUGIN_URL', plugin_dir_url( __FILE__ ) );

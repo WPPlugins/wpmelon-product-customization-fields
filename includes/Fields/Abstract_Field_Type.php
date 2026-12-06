@@ -16,6 +16,43 @@ defined( 'ABSPATH' ) || exit;
 abstract class Abstract_Field_Type implements Field_Type {
 
 	/**
+	 * What trim() strips by default before PHP 8.6, which added the form feed.
+	 * Passed explicitly where a storefront mirror pins this set (phpTrim() in
+	 * Free's assets/src/frontend/php-trim.ts and in Pro).
+	 */
+	public const PHP_TRIM_CHARS = " \t\n\r\0\x0B";
+
+	/**
+	 * PHP_TRIM_CHARS plus the form feed: what sanitize_line() and
+	 * sanitize_lines() trim, so their result is PHP 8.6's on every version.
+	 */
+	public const LINE_TRIM_CHARS = " \t\n\r\0\x0B\f";
+
+	/**
+	 * Runs sanitize_text_field() with the same result on every PHP version. Core trims with
+	 * trim()'s default characters (in sanitize_text_field() itself, in
+	 * wp_strip_all_tags() and after removing %xx octets), which PHP 8.6
+	 * extended with the form feed; the results differ only in edge runs of
+	 * whitespace and form feeds, so trimming both sides with LINE_TRIM_CHARS
+	 * gives PHP 8.6's result everywhere.
+	 *
+	 * @param string $value Raw text (unslashed).
+	 */
+	public static function sanitize_line( string $value ): string {
+		return trim( sanitize_text_field( trim( $value, self::LINE_TRIM_CHARS ) ), self::LINE_TRIM_CHARS );
+	}
+
+	/**
+	 * Runs sanitize_textarea_field() (line breaks kept) with the same result on
+	 * every PHP version; see sanitize_line().
+	 *
+	 * @param string $value Raw text (unslashed).
+	 */
+	public static function sanitize_lines( string $value ): string {
+		return trim( sanitize_textarea_field( trim( $value, self::LINE_TRIM_CHARS ) ), self::LINE_TRIM_CHARS );
+	}
+
+	/**
 	 * {@inheritDoc}
 	 */
 	public function is_choice(): bool {
@@ -109,7 +146,7 @@ abstract class Abstract_Field_Type implements Field_Type {
 		$value = str_replace( $multiline ? "\t" : [ "\t", "\n" ], ' ', $value );
 		$value = (string) preg_replace( $multiline ? '/[\x00-\x09\x0B-\x1F\x7F\x{80}-\x{9F}]/u' : '/[\x00-\x1F\x7F\x{80}-\x{9F}]/u', '', $value );
 
-		return trim( self::without_tags( $value ) );
+		return trim( self::without_tags( $value ), self::PHP_TRIM_CHARS );
 	}
 
 	/**
@@ -131,7 +168,9 @@ abstract class Abstract_Field_Type implements Field_Type {
 	}
 
 	/**
-	 * Converts a raw submitted value to a trimmed string ('' for non-scalars).
+	 * Converts a raw submitted value to a trimmed string ('' for non-scalars),
+	 * trimmed with PHP_TRIM_CHARS on every PHP version: email, URL and phone
+	 * values keep an edge form feed (and are refused), as the preview reads them.
 	 *
 	 * @param mixed $raw Raw value.
 	 */
@@ -139,6 +178,6 @@ abstract class Abstract_Field_Type implements Field_Type {
 		if ( ! is_scalar( $raw ) ) {
 			return '';
 		}
-		return trim( (string) $raw );
+		return trim( (string) $raw, self::PHP_TRIM_CHARS );
 	}
 }

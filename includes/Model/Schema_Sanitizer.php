@@ -7,6 +7,7 @@
 
 namespace WPMelon\PCF\Model;
 
+use WPMelon\PCF\Fields\Abstract_Field_Type;
 use WPMelon\PCF\Fields\Computed_Field;
 use WPMelon\PCF\Fields\Content_Element;
 use WPMelon\PCF\Fields\Field_Type;
@@ -86,7 +87,7 @@ class Schema_Sanitizer {
 	 * @param mixed $title Raw title.
 	 */
 	public function sanitize_title( $title ): string {
-		$clean = is_scalar( $title ) ? sanitize_text_field( (string) $title ) : '';
+		$clean = is_scalar( $title ) ? Abstract_Field_Type::sanitize_line( (string) $title ) : '';
 		return '' === $clean ? __( 'Untitled group', 'wpmelon-product-customization-fields' ) : $clean;
 	}
 
@@ -232,7 +233,7 @@ class Schema_Sanitizer {
 
 		$id = $this->unique_id( $raw['id'] ?? '', 'f', $seen );
 
-		$label = is_scalar( $raw['label'] ?? null ) ? sanitize_text_field( (string) $raw['label'] ) : '';
+		$label = is_scalar( $raw['label'] ?? null ) ? Abstract_Field_Type::sanitize_line( (string) $raw['label'] ) : '';
 		if ( '' === $label ) {
 			$label = $type ? $type->label() : __( 'Option', 'wpmelon-product-customization-fields' );
 		}
@@ -241,9 +242,9 @@ class Schema_Sanitizer {
 			'id'          => $id,
 			'type'        => $type_name,
 			'label'       => $label,
-			'description' => is_scalar( $raw['description'] ?? null ) ? sanitize_textarea_field( (string) $raw['description'] ) : '',
+			'description' => is_scalar( $raw['description'] ?? null ) ? Abstract_Field_Type::sanitize_lines( (string) $raw['description'] ) : '',
 			'required'    => ! empty( $raw['required'] ) && 'false' !== $raw['required'],
-			'placeholder' => is_scalar( $raw['placeholder'] ?? null ) ? sanitize_text_field( (string) $raw['placeholder'] ) : '',
+			'placeholder' => is_scalar( $raw['placeholder'] ?? null ) ? Abstract_Field_Type::sanitize_line( (string) $raw['placeholder'] ) : '',
 			'price'       => $is_choice ? [
 				'type'   => 'none',
 				'amount' => '0',
@@ -380,7 +381,7 @@ class Schema_Sanitizer {
 				continue;
 			}
 
-			$label = is_scalar( $raw['label'] ?? null ) ? sanitize_text_field( (string) $raw['label'] ) : '';
+			$label = is_scalar( $raw['label'] ?? null ) ? Abstract_Field_Type::sanitize_line( (string) $raw['label'] ) : '';
 			if ( '' === $label ) {
 				/* translators: %d: option position, starting at 1. */
 				$label = sprintf( __( 'Option %d', 'wpmelon-product-customization-fields' ), count( $clean ) + 1 );
@@ -471,9 +472,9 @@ class Schema_Sanitizer {
 				if ( null !== $source || ( null !== $type && ! $type instanceof Number_Field ) ) {
 					continue;
 				}
-				$value = Number_Field::parse_number( sanitize_text_field( $raw_value ) ) ?? '';
+				$value = Number_Field::parse_number( Abstract_Field_Type::sanitize_line( $raw_value ) ) ?? '';
 			} else {
-				$value = in_array( $operator, [ 'empty', 'not_empty' ], true ) ? '' : sanitize_text_field( $raw_value );
+				$value = in_array( $operator, [ 'empty', 'not_empty' ], true ) ? '' : Abstract_Field_Type::sanitize_line( $raw_value );
 			}
 			$rules[] = [
 				'field'    => $target,
@@ -597,6 +598,6 @@ class Schema_Sanitizer {
 		$value = wp_check_invalid_utf8( $value, true );
 		$value = (string) preg_replace( '/[\t\r\n]+/', ' ', $value );
 		$value = (string) preg_replace( '/[\x00-\x1F\x7F\x{80}-\x{9F}]/u', '', $value );
-		return trim( $value );
+		return trim( $value, Abstract_Field_Type::PHP_TRIM_CHARS );
 	}
 }

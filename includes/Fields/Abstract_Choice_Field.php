@@ -226,6 +226,6 @@ abstract class Abstract_Choice_Field implements Field_Type {
 	 * @param string $id Raw id.
 	 */
 	private static function clean_id( string $id ): string {
-		return (string) preg_replace( '/[^A-Za-z0-9_-]/', '', trim( $id ) );
+		return (string) preg_replace( '/[^A-Za-z0-9_-]/', '', trim( $id, Abstract_Field_Type::PHP_TRIM_CHARS ) );
 	}
 }

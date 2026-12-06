@@ -57,7 +57,8 @@ class Number_Field extends Abstract_Field_Type {
 	 * @return string|null
 	 */
 	public function normalize( $raw, array $field ) {
-		$text = sanitize_text_field( $this->scalar_string( $raw ) );
+		// sanitize_line(): an edge form feed goes on every PHP version (browsers never send one from this input).
+		$text = self::sanitize_line( $this->scalar_string( $raw ) );
 		if ( '' === $text ) {
 			return null;
 		}
@@ -137,7 +138,7 @@ class Number_Field extends Abstract_Field_Type {
 		if ( ! is_scalar( $raw ) ) {
 			return null;
 		}
-		$text = str_replace( ',', '.', trim( (string) $raw ) );
+		$text = str_replace( ',', '.', trim( (string) $raw, self::PHP_TRIM_CHARS ) );
 		if ( ! preg_match( '/^[+-]?(\d+(\.\d*)?|\.\d+)$/', $text ) ) {
 			return null;
 		}

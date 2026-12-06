@@ -128,6 +128,9 @@ class Admin_Page {
 
 		$config = $this->config();
 		$this->enqueue_font();
+		// Core's plugin-details modal for the "Check our other plugins" card. Core's
+		// own script (it brings core's jQuery); our code uses neither.
+		add_thickbox();
 
 
 		$this->enqueue_prod( $config );
@@ -169,6 +172,8 @@ class Admin_Page {
 			],
 			'upgradeOffer'   => Upgrade_Offer::js_config( time() ),
 			'productEditUrl' => admin_url( 'post.php?action=edit&post=' ),
+			'guides'         => Guides::js_config(),
+			'otherPlugins'   => Other_Plugins::cards(),
 		];
 
 		/**

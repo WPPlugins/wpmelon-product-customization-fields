@@ -7,6 +7,7 @@
 
 namespace WPMelon\PCF\Services;
 
+use WPMelon\PCF\Fields\Abstract_Field_Type;
 use WPMelon\PCF\Model\Group;
 use WPMelon\PCF\Model\Group_Repository;
 
@@ -431,7 +432,7 @@ class Translations {
 		if ( ! is_string( $translated ) || $translated === $text ) {
 			return $text;
 		}
-		$translated = str_ends_with( $name, '-description' ) ? sanitize_textarea_field( $translated ) : sanitize_text_field( $translated );
+		$translated = str_ends_with( $name, '-description' ) ? Abstract_Field_Type::sanitize_lines( $translated ) : Abstract_Field_Type::sanitize_line( $translated );
 		return '' === trim( $translated ) ? $text : $translated;
 	}
 

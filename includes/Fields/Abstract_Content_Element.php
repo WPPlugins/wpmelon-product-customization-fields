@@ -64,7 +64,7 @@ abstract class Abstract_Content_Element extends Abstract_Field_Type implements C
 	 * @param array<string, mixed> $field Field schema.
 	 */
 	protected function text_html( array $field ): string {
-		$text = trim( (string) ( $field['description'] ?? '' ) );
+		$text = trim( (string) ( $field['description'] ?? '' ), Abstract_Field_Type::LINE_TRIM_CHARS );
 		return '' === $text ? '' : '<p class="wpm-pcf-text">' . nl2br( esc_html( $text ) ) . '</p>';
 	}
 }

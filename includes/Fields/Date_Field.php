@@ -49,7 +49,8 @@ class Date_Field extends Abstract_Field_Type {
 	 * @return string|null
 	 */
 	public function normalize( $raw, array $field ) {
-		$text = sanitize_text_field( $this->scalar_string( $raw ) );
+		// sanitize_line(): an edge form feed goes on every PHP version (browsers never send one from this input).
+		$text = self::sanitize_line( $this->scalar_string( $raw ) );
 		return '' === $text ? null : $text;
 	}
 
@@ -131,9 +132,9 @@ class Date_Field extends Abstract_Field_Type {
 	 * @param mixed $raw Raw value.
 	 */
 	public static function parse_date( $raw ): ?string {
-		if ( ! is_string( $raw ) || ! preg_match( '/^(\d{4})-(\d{2})-(\d{2})$/', trim( $raw ), $m ) ) {
+		if ( ! is_string( $raw ) || ! preg_match( '/^(\d{4})-(\d{2})-(\d{2})$/', trim( $raw, self::PHP_TRIM_CHARS ), $m ) ) {
 			return null;
 		}
-		return checkdate( (int) $m[2], (int) $m[3], (int) $m[1] ) ? trim( $raw ) : null;
+		return checkdate( (int) $m[2], (int) $m[3], (int) $m[1] ) ? trim( $raw, self::PHP_TRIM_CHARS ) : null;
 	}
 }
