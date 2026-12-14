@@ -4,7 +4,7 @@ Tags: product options, product addons, woocommerce, custom fields, swatches
 Requires at least: 6.5
 Tested up to: 7.2
 Requires PHP: 8.0
-Stable tag: 1.3.0
+Stable tag: 1.3.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -168,12 +168,15 @@ Field IDs are in the group's export file (Export in the group's menu). The visib
 
 == Changelog ==
 
+= 1.3.1 - 2026-12-14 =
+* Fixed: Dropdown fields now have the same height as text fields on themes that leave dropdowns unstyled, such as Twenty Twenty-Five and Storefront. Before, they looked squashed next to the other fields. Themes that style their own dropdowns keep their look.
+
 = 1.3.0 - 2026-12-14 =
 * Added: After an order with product options comes in, the plugin asks you one time for a review on WordPress.org. Leave one, get a reminder in two weeks, or turn the question off for good. If something isn't working, a link takes you to our support desk instead.
 * Added: The Settings tab shows Pro's new setting, "Let customers change their options from the cart", marked Pro.
 * Fixed: With the Flatsome theme's sticky "Add to cart" bar turned on, products with options showed every option a second time in that bar. The bar now stays hidden on those products, so the order always gets the choices made on the page.
 
-= 1.2.0 - 2026-12-05 =
+= 1.2.0 - 2026-12-06 =
 * Added: Help is one click away. Each part of the option group editor (prices, conditions, file uploads, where a group appears) and the product's "Product options" tab now link to the matching step-by-step guide on wpmelon.com, and a Help link opens all the guides.
 * Added: The Settings tab lists WPMelon's other plugins, shows whether each one is already installed, and links to wpmelon.com.
 * Fixed: The product page now reads customers' text exactly as checkout does, so the fields shown, the required checks and the price now match what lands on the order. This includes text pasted with a hidden space at the start or end, which is common when copying from Word or a web page.
@@ -194,6 +197,9 @@ Field IDs are in the group's export file (Export in the group's menu). The visib
 * First release.
 
 == Upgrade Notice ==
+
+= 1.3.1 =
+Dropdown fields now have the same height as text fields on Twenty Twenty-Five, Storefront and other themes that leave dropdowns unstyled.
 
 = 1.3.0 =
 Products with options no longer show their options a second time in the Flatsome theme's sticky "Add to cart" bar.
