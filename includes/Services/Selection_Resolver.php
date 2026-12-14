@@ -350,7 +350,7 @@ class Selection_Resolver {
 		foreach ( $groups as $group ) {
 			$known[ (string) $group->id ] = true;
 			$group_raw                    = is_array( $raw[ $group->id ] ?? null ) ? $raw[ $group->id ] : [];
-			$this->evaluate_group( $group, $group_raw, $base, $stored, $quantity, $context, $moment, $selection );
+			$this->evaluate_group( $product, $group, $group_raw, $base, $stored, $quantity, $context, $moment, $selection );
 		}
 
 		if ( $stored ) {
@@ -384,6 +384,7 @@ class Selection_Resolver {
 	/**
 	 * Evaluates one group into $selection.
 	 *
+	 * @param \WC_Product          $product   Product or variation being checked.
 	 * @param Group                $group     Group.
 	 * @param array<mixed, mixed>  $group_raw Raw values keyed by field id.
 	 * @param float|null           $base      Base unit price, or null.
@@ -393,7 +394,7 @@ class Selection_Resolver {
 	 * @param string               $moment    A MOMENT_* constant.
 	 * @param Selection            $selection Result being built.
 	 */
-	private function evaluate_group( Group $group, array $group_raw, ?float $base, bool $stored, float $quantity, array $context, string $moment, Selection $selection ): void {
+	private function evaluate_group( \WC_Product $product, Group $group, array $group_raw, ?float $base, bool $stored, float $quantity, array $context, string $moment, Selection $selection ): void {
 		$fields     = $this->fields_of( $group );
 		$normalized = [];
 		$field_ids  = [];
@@ -439,7 +440,7 @@ class Selection_Resolver {
 
 			$message = null === $type ? null : $type->validate( $value, $field );
 			if ( null === $message ) {
-				$message = self::validate_value( $value, $field, $moment );
+				$message = self::validate_value( $value, $field, $moment, $product );
 			}
 			if ( null !== $message ) {
 				$selection->errors[] = $this->error( $group, $field, $message );
@@ -534,11 +535,12 @@ class Selection_Resolver {
 	 * A rule owned by other code (Pro's choice limits and date rules) on a
 	 * value its type found valid: the filter's message, or null.
 	 *
-	 * @param string|string[]      $value  Valid value.
-	 * @param array<string, mixed> $field  Field schema.
-	 * @param string               $moment A MOMENT_* constant.
+	 * @param string|string[]      $value   Valid value.
+	 * @param array<string, mixed> $field   Field schema.
+	 * @param string               $moment  A MOMENT_* constant.
+	 * @param \WC_Product          $product Product or variation being checked.
 	 */
-	private static function validate_value( $value, array $field, string $moment ): ?string {
+	private static function validate_value( $value, array $field, string $moment, \WC_Product $product ): ?string {
 		/**
 		 * Filters the error for a value its field type found valid. Return a
 		 * translated message to refuse it, or null.
@@ -550,8 +552,10 @@ class Selection_Resolver {
 		 *                                      (Cart_Handler::check_cart_items(): the cart page and checkout) or
 		 *                                      `stored` (prices, cart display, order lines: never refuse a value
 		 *                                      that only a clock makes stale here).
+		 * @param \WC_Product          $product The product or variation being checked: the one being added, or
+		 *                                      the cart line's (`$item['data']`) at `checkout` and `stored`.
 		 */
-		$message = apply_filters( 'wpm_pcf_validate_value', null, $value, $field, $moment );
+		$message = apply_filters( 'wpm_pcf_validate_value', null, $value, $field, $moment, $product );
 		return is_string( $message ) && '' !== $message ? $message : null;
 	}
 

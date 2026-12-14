@@ -4,7 +4,7 @@ Tags: product options, product addons, woocommerce, custom fields, swatches
 Requires at least: 6.5
 Tested up to: 7.2
 Requires PHP: 8.0
-Stable tag: 1.2.0
+Stable tag: 1.3.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -86,6 +86,7 @@ The free plugin makes no external requests and collects no usage data.
 * Option groups for chosen customer roles
 * A catalog overview: which groups each product gets, and why
 * Import between sites that finds the same products, updates groups and brings their images
+* Customers change their options from the cart: a "Change options" link opens the product page with their choices filled in
 
 Early-bird buyers keep their early-bird price for as long as their license stays active.
 
@@ -143,6 +144,12 @@ They stay, unless you turn on "Remove all data when the plugin is deleted" under
 
 **Export file.** Plain JSON: `"format": "wpm-pcf-groups"`, a `format_version` (1), the plugin version and a `groups` list. Each group has a stable `uid`, its `title`, `fields` and `assignment` as stored (field and choice ids included, because conditions point at them), `refs` (SKU, slug and name of assigned products and terms) and `attachments` (products it is attached to). The file also has a `media` list: the address, file name and alt text of the images the groups' choices use. A newer plugin always reads older files; an older one refuses a newer `format_version`.
 
+**Reading options from an order.** Each order line keeps the customer's choices in the hidden item meta `_wpm_pcf`: its `lines` list has one entry per filled field, with `field_id`, `label`, `value` and `display`. For a text field both hold what the customer typed; for a choice, `value` is the option ID (a list of IDs for checkboxes) and `display` its label; for a file, `display` is the file name. Read it by field ID, for example from `$order->get_items()`:
+
+`foreach ( $item->get_meta( '_wpm_pcf' )['lines'] ?? [] as $line ) { if ( 'f_abc123' === $line['field_id'] ) { $value = $line['value']; } }`
+
+Field IDs are in the group's export file (Export in the group's menu). The visible meta under each order line is keyed by the field's label, which changes when the label is edited or translated, so don't build on it. Fields left empty or hidden by a condition are not in the list.
+
 **Customer text.** Text and textarea values are plain text with HTML tags removed. Escape them for the context you print them in (`esc_html()`, `esc_attr()`), as WooCommerce and this plugin do.
 
 **Uploads behind a proxy.** Upload limits count per visitor IP (20 uploads per 10 minutes). Behind Cloudflare or another proxy, return the real visitor IP from the `wpm_pcf_upload_client_ip` filter (for example from `CF-Connecting-IP`); without it, all visitors share one limit. The `wpm_pcf_upload_rate_limit`, `wpm_pcf_pending_max_files` (default 500) and `wpm_pcf_pending_max_bytes` (default 1 GB) filters change the limits.
@@ -160,6 +167,11 @@ They stay, unless you turn on "Remove all data when the plugin is deleted" under
 7. Every choice shows at checkout, on the order and in emails.
 
 == Changelog ==
+
+= 1.3.0 - 2026-12-14 =
+* Added: After an order with product options comes in, the plugin asks you one time for a review on WordPress.org. Leave one, get a reminder in two weeks, or turn the question off for good. If something isn't working, a link takes you to our support desk instead.
+* Added: The Settings tab shows Pro's new setting, "Let customers change their options from the cart", marked Pro.
+* Fixed: With the Flatsome theme's sticky "Add to cart" bar turned on, products with options showed every option a second time in that bar. The bar now stays hidden on those products, so the order always gets the choices made on the page.
 
 = 1.2.0 - 2026-12-05 =
 * Added: Help is one click away. Each part of the option group editor (prices, conditions, file uploads, where a group appears) and the product's "Product options" tab now link to the matching step-by-step guide on wpmelon.com, and a Help link opens all the guides.
@@ -182,6 +194,9 @@ They stay, unless you turn on "Remove all data when the plugin is deleted" under
 * First release.
 
 == Upgrade Notice ==
+
+= 1.3.0 =
+Products with options no longer show their options a second time in the Flatsome theme's sticky "Add to cart" bar.
 
 = 1.2.0 =
 Step-by-step guides one click away from each setting, and the product page now matches checkout for text pasted with hidden spaces. Ready for PHP 8.6.

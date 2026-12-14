@@ -32,6 +32,7 @@ use WPMelon\PCF\Services\Group_Exporter;
 use WPMelon\PCF\Services\Group_Importer;
 use WPMelon\PCF\Services\Price_Calculator;
 use WPMelon\PCF\Services\Price_Display;
+use WPMelon\PCF\Services\Review_Ask;
 use WPMelon\PCF\Services\Selection_Resolver;
 use WPMelon\PCF\Services\Settings;
 use WPMelon\PCF\Services\Translations;
@@ -88,17 +89,20 @@ final class Plugin {
 		( new Frontend\Frontend_Assets( $this ) )->register();
 		( new Frontend\Loop_Add_To_Cart( $this ) )->register();
 		( new Frontend\Express_Pay_Guard( $this ) )->register();
+		( new Frontend\Theme_Compat( $this ) )->register();
 		( new Cart\Cart_Handler( $this ) )->register();
 		( new Cart\Store_Api_Handler() )->register();
 		$this->cart_pricing()->register();
 		( new Cart\Cart_Fees( $this ) )->register();
 		( new Order\Order_Item_Handler( $this ) )->register();
 		( new Cron\Upload_Cleanup( $this->uploads() ) )->register();
+		$this->review_ask()->register();
 
 		if ( is_admin() ) {
 			( new Admin\Admin_Page( $this ) )->register();
 			( new Admin\Product_Data_Tab( $this ) )->register();
 			( new Admin\Paused_Groups_Notice( $this ) )->register();
+			( new Admin\Review_Ask_Notice( $this->review_ask() ) )->register();
 			( new Admin\File_Download_Handler( $this->uploads() ) )->register();
 		}
 	}
@@ -114,6 +118,7 @@ final class Plugin {
 			new REST\Lookup_Controller(),
 			new REST\Uploads_Controller( $this->selections(), $this->uploads(), new Upload_Validator() ),
 			new REST\Settings_Controller( $this->settings() ),
+			new REST\Review_Ask_Controller( $this->review_ask() ),
 		];
 
 		/**
@@ -207,6 +212,13 @@ final class Plugin {
 	 */
 	public function settings(): Settings {
 		return $this->service( 'settings', static fn() => new Settings() );
+	}
+
+	/**
+	 * The one-time WordPress.org review ask.
+	 */
+	public function review_ask(): Review_Ask {
+		return $this->service( 'review_ask', static fn() => new Review_Ask() );
 	}
 
 	/**

@@ -47,6 +47,18 @@ class Cart_Handler {
 	public const KEY = 'wpm_pcf';
 
 	/**
+	 * Reason given to `wpm_pcf_cart_notice`: the line's options no longer
+	 * match its groups.
+	 */
+	public const NOTICE_CHANGED = 'changed';
+
+	/**
+	 * Reason given to `wpm_pcf_cart_notice`: the line's options belong to a
+	 * group this customer doesn't see (they logged in or out since adding it).
+	 */
+	public const NOTICE_ACCOUNT_CHANGED = 'account_changed';
+
+	/**
 	 * Plugin.
 	 *
 	 * @var Plugin
@@ -257,7 +269,9 @@ class Cart_Handler {
 	 * field was added), or a rule checked at checkout refuses a value (Pro: a
 	 * date no longer in the booking window). When the line's options belong to
 	 * a group this customer doesn't see (Pro's role rule: they logged in or out
-	 * since adding it), the message says so. Runs for the classic cart and
+	 * since adding it), the message says so. Both messages go through
+	 * `wpm_pcf_cart_notice` (Pro: "Change its options in your cart, or remove
+	 * it." when the line can be changed). Runs for the classic cart and
 	 * checkout and the Store API (cart and checkout).
 	 */
 	public function check_cart_items(): void {
@@ -282,24 +296,28 @@ class Cart_Handler {
 				$context
 			);
 			if ( $selection->account_changed ) {
-				wc_add_notice(
+				$this->line_notice(
 					sprintf(
 						/* translators: %s: product name. */
 						__( 'Your account changed which options apply to &ldquo;%s&rdquo;. Remove it from your cart and add it again.', 'wpmelon-product-customization-fields' ),
 						$product->get_name()
 					),
-					'error'
+					self::NOTICE_ACCOUNT_CHANGED,
+					$product,
+					$item
 				);
 				continue;
 			}
 			if ( ! $selection->is_valid() || $selection->stale ) {
-				wc_add_notice(
+				$this->line_notice(
 					sprintf(
 						/* translators: %s: product name. */
 						__( 'The options for &ldquo;%s&rdquo; have changed. Remove it from your cart and add it again with your choices.', 'wpmelon-product-customization-fields' ),
 						$product->get_name()
 					),
-					'error'
+					self::NOTICE_CHANGED,
+					$product,
+					$item
 				);
 				continue;
 			}
@@ -311,6 +329,30 @@ class Cart_Handler {
 				wc_add_notice( sprintf( __( '%1$s: %2$s', 'wpmelon-product-customization-fields' ), $product->get_name(), $error['message'] ), 'error' );
 			}
 		}
+	}
+
+	/**
+	 * Adds the error notice that blocks checkout for one cart line. A plugin
+	 * may word it through `wpm_pcf_cart_notice`; anything but a non-empty
+	 * string keeps ours.
+	 *
+	 * @param string               $message Our message (HTML entities allowed).
+	 * @param string               $reason  self::NOTICE_CHANGED or self::NOTICE_ACCOUNT_CHANGED.
+	 * @param \WC_Product          $product The line's product or variation.
+	 * @param array<string, mixed> $item    Cart item (with its `key`).
+	 */
+	private function line_notice( string $message, string $reason, \WC_Product $product, array $item ): void {
+		/**
+		 * Filters the notice that blocks checkout while a cart line's options
+		 * no longer apply. Plain text: the Store API strips tags.
+		 *
+		 * @param string               $message Message.
+		 * @param string               $reason  'changed' or 'account_changed'.
+		 * @param \WC_Product          $product The line's product or variation.
+		 * @param array<string, mixed> $item    Cart item.
+		 */
+		$filtered = apply_filters( 'wpm_pcf_cart_notice', $message, $reason, $product, $item );
+		wc_add_notice( is_string( $filtered ) && '' !== trim( $filtered ) ? $filtered : $message, 'error' );
 	}
 
 	/**

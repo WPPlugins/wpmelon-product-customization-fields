@@ -29,7 +29,11 @@ defined( 'ABSPATH' ) || exit;
  *   reads and edits the originals.
  * - translation_ids() expands a product, category or tag id to the ids of its
  *   translations, so assignment treats a product and its translations as one.
- * - default_language_query() lists products in the default language only.
+ * - default_language_query() lists products in the default language only, and
+ *   default_language_terms() terms.
+ * - default_language_slugs() and default_language_slug() map term slugs in any
+ *   language to the default language's (rules on product attributes compare
+ *   the default-language slug, so they match on every translation).
  *
  * Without WPML or Polylang every method returns at once: no filter runs and
  * groups come back unchanged.
@@ -81,6 +85,13 @@ class Translations {
 	 * @var array<string, int[]>
 	 */
 	private array $ids = [];
+
+	/**
+	 * Request-local memo of default-language slugs, keyed by taxonomy and term id.
+	 *
+	 * @var array<string, array<string, string>>
+	 */
+	private array $slugs = [];
 
 	/**
 	 * Request-local memo of WPML's language codes.
@@ -247,7 +258,7 @@ class Translations {
 	 * The id and the ids of its translations, in every language.
 	 *
 	 * @param int    $id   Product or term id.
-	 * @param string $type `product`, `product_cat` or `product_tag`.
+	 * @param string $type `product`, or the term's taxonomy (`product_cat`, `product_tag`, `pa_colour`).
 	 * @return int[]
 	 */
 	public function translation_ids( int $id, string $type ): array {
@@ -290,19 +301,100 @@ class Translations {
 	 * @param string $type `product`, `product_cat` or `product_tag`.
 	 */
 	public function default_language_id( int $id, string $type ): int {
-		$plugin  = $this->plugin();
-		$default = '' === $plugin || $id <= 0 ? '' : $this->default_language();
-		if ( '' === $default ) {
-			return $id;
+		$found = $this->find_default_id( $id, $type );
+		return $found > 0 ? $found : $id;
+	}
+
+	/**
+	 * Slugs of terms and of their translations, mapped to the slug of the
+	 * term's default-language translation: slug => default-language slug,
+	 * only where the two differ. Every translation's slug is a key, not only
+	 * the given term's, because WPML's "Adjust IDs" makes get_term() hand back
+	 * the current language's translation (WooCommerce then reads `rot` for a
+	 * French product in a German request). A term with no default-language
+	 * translation maps nothing. Empty without a plugin, with no term read.
+	 *
+	 * @param int[]  $term_ids Term ids.
+	 * @param string $taxonomy Their taxonomy.
+	 * @return array<string, string>
+	 */
+	public function default_language_slugs( array $term_ids, string $taxonomy ): array {
+		$plugin = $this->plugin();
+		if ( '' === $plugin ) {
+			return [];
 		}
 
-		if ( self::POLYLANG === $plugin ) {
-			$set   = 'product' === $type ? pll_get_post_translations( $id ) : pll_get_term_translations( $id );
-			$found = is_array( $set ) ? ( $set[ $default ] ?? null ) : null;
-		} else {
-			$found = apply_filters( 'wpml_object_id', $id, $type, false, $default ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WPML API hook.
+		$own = static fn(): bool => true;
+		if ( self::WPML === $plugin ) {
+			// Each id reads its own term, not the current language's translation.
+			add_filter( 'wpml_disable_term_adjust_id', $own, PHP_INT_MAX ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WPML API hook.
 		}
-		return is_numeric( $found ) && (int) $found > 0 ? (int) $found : $id;
+		try {
+			$slugs    = [];
+			$defaults = [];
+			foreach ( $term_ids as $id ) {
+				$id = (int) $id;
+				if ( $id <= 0 ) {
+					continue;
+				}
+				$key = $taxonomy . '|' . $id;
+				if ( ! isset( $this->slugs[ $key ] ) ) {
+					$this->slugs[ $key ] = [ '' => '' ];
+					$default_id          = $this->find_default_id( $id, $taxonomy );
+					$default             = $default_id > 0 ? self::term_slug( $default_id, $taxonomy ) : '';
+					if ( '' !== $default ) {
+						$this->slugs[ $key ] = [ '' => $default ];
+						foreach ( $this->translation_ids( $id, $taxonomy ) as $other ) {
+							$slug = self::term_slug( $other, $taxonomy );
+							if ( '' !== $slug && $slug !== $default ) {
+								$this->slugs[ $key ][ $slug ] = $default;
+							}
+						}
+					}
+				}
+				// Key '' keeps the term's default-language slug.
+				$defaults[ $this->slugs[ $key ][''] ] = true;
+				$slugs                               += $this->slugs[ $key ];
+			}
+			// A slug that is itself a default-language slug of one of the terms is never mapped
+			// (two languages can share a slug: Polylang Pro, or "rose" in English and French).
+			return array_diff_key( $slugs, $defaults, [ '' => true ] );
+		} finally {
+			if ( self::WPML === $plugin ) {
+				remove_filter( 'wpml_disable_term_adjust_id', $own, PHP_INT_MAX ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WPML API hook.
+			}
+		}
+	}
+
+	/**
+	 * The default-language slug of a term given by its slug in any language
+	 * (a rule value picked in another language). The slug itself without a
+	 * plugin, when a default-language term has it, for an unknown slug, or a
+	 * term with no default-language translation.
+	 *
+	 * @param string $slug     Term slug.
+	 * @param string $taxonomy Taxonomy.
+	 */
+	public function default_language_slug( string $slug, string $taxonomy ): string {
+		if ( '' === $slug || '' === $this->plugin() ) {
+			return $slug;
+		}
+		$args = [
+			'taxonomy'   => $taxonomy,
+			'slug'       => $slug,
+			'hide_empty' => false,
+			'number'     => 1,
+		];
+		// A default-language term with this slug wins: the value is already right.
+		if ( [] !== $this->terms_in( $this->default_language(), $args ) ) {
+			return $slug;
+		}
+		$terms = $this->terms_in( '', $args );
+		$term  = $terms[0] ?? null;
+		if ( ! $term instanceof \WP_Term ) {
+			return $slug;
+		}
+		return $this->default_language_slugs( [ $term->term_id ], $taxonomy )[ $term->slug ] ?? $term->slug;
 	}
 
 	/**
@@ -366,13 +458,88 @@ class Translations {
 	}
 
 	/**
+	 * Terms from get_terms() limited to the default language, so the editor offers each
+	 * term once, in the language rules are written in. Without a plugin the
+	 * query runs as given.
+	 *
+	 * @param array<string, mixed> $args get_terms() arguments.
+	 * @return \WP_Term[]
+	 */
+	public function default_language_terms( array $args ): array {
+		return $this->terms_in( '' === $this->plugin() ? '' : $this->default_language(), $args );
+	}
+
+	/**
 	 * Forgets the memos (tests, or after groups change mid-request).
 	 */
 	public function reset(): void {
 		$this->plugin    = null;
 		$this->groups    = [];
 		$this->ids       = [];
+		$this->slugs     = [];
 		$this->languages = null;
+	}
+
+	/**
+	 * The default-language translation's id, or 0 when there is none.
+	 *
+	 * @param int    $id   Product or term id.
+	 * @param string $type `product`, or the term's taxonomy.
+	 */
+	private function find_default_id( int $id, string $type ): int {
+		$plugin  = $this->plugin();
+		$default = '' === $plugin || $id <= 0 ? '' : $this->default_language();
+		if ( '' === $default ) {
+			return 0;
+		}
+
+		if ( self::POLYLANG === $plugin ) {
+			$set   = 'product' === $type ? pll_get_post_translations( $id ) : pll_get_term_translations( $id );
+			$found = is_array( $set ) ? ( $set[ $default ] ?? null ) : null;
+		} else {
+			$found = apply_filters( 'wpml_object_id', $id, $type, false, $default ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WPML API hook.
+		}
+		return is_numeric( $found ) && (int) $found > 0 ? (int) $found : 0;
+	}
+
+	/**
+	 * Terms from get_terms() in one language ('' = every language when a plugin is active,
+	 * or no plugin). Polylang reads the `lang` argument; WPML filters term
+	 * queries by its current language, so it is switched for the query, then back.
+	 *
+	 * @param string               $language Language code, or '' for all.
+	 * @param array<string, mixed> $args     get_terms() arguments.
+	 * @return \WP_Term[]
+	 */
+	private function terms_in( string $language, array $args ): array {
+		$plugin = $this->plugin();
+		if ( self::POLYLANG === $plugin ) {
+			$args['lang'] = $language;
+		}
+		if ( self::WPML === $plugin ) {
+			$current = apply_filters( 'wpml_current_language', null ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WPML API hook.
+			do_action( 'wpml_switch_language', '' === $language ? 'all' : $language ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WPML API hook.
+		}
+		try {
+			$terms = get_terms( $args );
+		} finally {
+			if ( self::WPML === $plugin ) {
+				// Null restores the language WPML had before the first switch.
+				do_action( 'wpml_switch_language', isset( $current ) && is_string( $current ) && '' !== $current ? $current : null ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WPML API hook.
+			}
+		}
+		return is_array( $terms ) ? array_values( array_filter( $terms, static fn( $term ): bool => $term instanceof \WP_Term ) ) : [];
+	}
+
+	/**
+	 * A term's slug, '' when it doesn't exist.
+	 *
+	 * @param int    $id       Term id.
+	 * @param string $taxonomy Taxonomy.
+	 */
+	private static function term_slug( int $id, string $taxonomy ): string {
+		$term = get_term( $id, $taxonomy );
+		return $term instanceof \WP_Term ? (string) $term->slug : '';
 	}
 
 	/**

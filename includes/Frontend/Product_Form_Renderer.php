@@ -103,8 +103,8 @@ class Product_Form_Renderer {
 		$prefix     = 'wpm-pcf-' . $product_id . ( $instance > 1 ? '-' . $instance : '' );
 
 		$this->instances[ $product_id ] = $instance;
-		$posted                         = self::posted_values( $product_id );
-		$context                        = $this->plugin->selections()->context( $product, self::chosen_attributes( $product, null !== $posted ) ) ?? [];
+		$posted                         = self::posted_values( $product_id ) ?? self::start_values( $product );
+		$context                        = $this->plugin->selections()->context( $product, self::chosen_attributes( $product ) ) ?? [];
 
 		$html = sprintf(
 			'<div class="wpm-pcf" data-wpm-pcf="%1$d"><input type="hidden" name="%2$s" value="%1$d" />',
@@ -149,29 +149,52 @@ class Product_Form_Renderer {
 	}
 
 	/**
+	 * Values the form starts with when nothing was posted for it, from
+	 * `wpm_pcf_form_values` (Pro: the cart line being changed), or null for
+	 * the field defaults. Same shape as posted_values(); each value is
+	 * normalized by its field type before it is printed.
+	 *
+	 * @param \WC_Product $product Product whose options render.
+	 * @return array<mixed, mixed>|null
+	 */
+	private static function start_values( \WC_Product $product ): ?array {
+		/**
+		 * Filters the values the option form starts with when nothing was
+		 * posted for it: [group_id => [field_id => raw value]], or null for the
+		 * field defaults. Values re-posted after a failed add-to-cart win.
+		 *
+		 * @param array<mixed, mixed>|null $values  Null (field defaults).
+		 * @param \WC_Product              $product Product whose options render.
+		 */
+		$values = apply_filters( 'wpm_pcf_form_values', null, $product );
+		return is_array( $values ) ? $values : null;
+	}
+
+	/**
 	 * Variation attributes the form starts with, as WooCommerce preselects
-	 * them: the re-posted ones after a failed add-to-cart, else the product's
+	 * them (`wc_dropdown_variation_attribute_options()` reads the request):
+	 * `attribute_*` from the URL or the re-posted form, over the product's
 	 * defaults (`attribute_<slug>` => value). The storefront runtime reads the
 	 * live picks; this only sets the visibility the page is printed with.
 	 *
-	 * @param \WC_Product $product  Product.
-	 * @param bool        $reposted Whether the form was posted for this product.
+	 * @param \WC_Product $product Product.
 	 * @return array<string, string>
 	 */
-	private static function chosen_attributes( \WC_Product $product, bool $reposted ): array {
+	private static function chosen_attributes( \WC_Product $product ): array {
 		$chosen = [];
 		foreach ( $product->get_default_attributes() as $name => $value ) {
 			$chosen[ 'attribute_' . sanitize_title( (string) $name ) ] = (string) $value;
 		}
-		if ( $reposted ) {
-			// phpcs:disable WordPress.Security.NonceVerification.Missing -- see posted_values(); only read to preselect, normalized by the condition source.
-			foreach ( $_POST as $key => $value ) {
+		// What $_REQUEST holds (POST over GET), read explicitly.
+		// phpcs:disable WordPress.Security.NonceVerification -- only read to preselect, like WooCommerce's selects; normalized by the condition source.
+		foreach ( [ $_GET, $_POST ] as $request ) {
+			foreach ( $request as $key => $value ) {
 				if ( is_string( $key ) && str_starts_with( $key, 'attribute_' ) && is_scalar( $value ) ) {
 					$chosen[ sanitize_title( $key ) ] = sanitize_text_field( wp_unslash( (string) $value ) );
 				}
 			}
-			// phpcs:enable WordPress.Security.NonceVerification.Missing
 		}
+		// phpcs:enable WordPress.Security.NonceVerification
 		return $chosen;
 	}
 
@@ -180,7 +203,7 @@ class Product_Form_Renderer {
 	 *
 	 * @param \WC_Product                         $product Product.
 	 * @param Group                               $group   Group.
-	 * @param array<mixed, mixed>|null            $posted  Re-posted values, or null for defaults.
+	 * @param array<mixed, mixed>|null            $posted  Re-posted or starting values, or null for defaults.
 	 * @param string                              $prefix  DOM id prefix.
 	 * @param array<string, array<string, mixed>> $context Condition source values.
 	 */
@@ -437,6 +460,20 @@ class Product_Form_Renderer {
 
 		$is_variable = $product instanceof \WC_Product_Variable;
 
+		/**
+		 * Filters the data condition sources' storefront readers need, by source
+		 * name (Pro: the attribute source's map from the slugs the variation
+		 * selects carry to the default-language slugs rules use). Each entry
+		 * reaches the reader as `read( form, root, data )`; only arrays and
+		 * objects are kept, printed as JSON objects.
+		 *
+		 * @param array<string, mixed> $data    Data by source name.
+		 * @param \WC_Product          $product Product whose options render.
+		 * @param Group[]              $groups  Groups on the form (translated).
+		 */
+		$source_data = apply_filters( 'wpm_pcf_frontend_source_data', [], $product, $groups );
+		$source_data = array_filter( is_array( $source_data ) ? $source_data : [], static fn( $data ): bool => is_array( $data ) || is_object( $data ) );
+
 		return [
 			'productId'  => $product->get_id(),
 			'base'       => $is_variable ? null : [
@@ -457,6 +494,7 @@ class Product_Form_Renderer {
 			// Condition source values the rules name (no others: an attribute may be private); a source's
 			// storefront reader overrides them with the live picks.
 			'context'    => (object) array_map( static fn( array $values ): object => (object) $values, $this->named_context( $groups, $context ) ),
+			'sourceData' => (object) array_map( static fn( $data ): object => (object) $data, $source_data ),
 			'uploads'    => [
 				'url'       => rest_url( 'wpm-pcf/v1/uploads' ),
 				'nonceUrl'  => rest_url( 'wpm-pcf/v1/uploads/nonce' ),

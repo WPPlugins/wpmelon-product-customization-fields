@@ -9,8 +9,11 @@
  * The last package deleted removes the plugin's settings and the image
  * downloads still waiting after a Pro import (user meta _wpm_pcf_import_media).
  * Option groups, per-product attachments and uploaded files are merchant
- * content: they are removed only when the "Remove all data on uninstall"
- * setting (option wpm_pcf_remove_data) is on.
+ * content, and Pro's cart editing switch (wpm_pcf_cart_editing) and the
+ * answer to the review ask (wpm_pcf_review_ask) are the merchant's choices:
+ * they are removed only when the "Remove all data on
+ * uninstall" setting (option wpm_pcf_remove_data) is on, so deleting a package
+ * to reinstall it by hand keeps them.
  * Order line item meta is never removed: it is part of the order record.
  *
  * No functions here: a bulk delete of both packages includes both copies of
@@ -60,6 +63,10 @@ if ( $wpm_pcf_remove_all ) {
 	}
 
 	delete_post_meta_by_key( '_wpm_pcf_groups' );
+	// Pro's "Let customers change their options from the cart": a choice kept across a reinstall.
+	delete_option( 'wpm_pcf_cart_editing' );
+	// The review ask's state: a store that answered it is not asked again after a reinstall.
+	delete_option( 'wpm_pcf_review_ask' );
 	// Where Pro's import downloaded an image from; the images stay in the media library.
 	delete_post_meta_by_key( '_wpm_pcf_source_url' );
 
