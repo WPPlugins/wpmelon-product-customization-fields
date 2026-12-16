@@ -4,7 +4,7 @@ Tags: product options, product addons, woocommerce, custom fields, swatches
 Requires at least: 6.5
 Tested up to: 7.2
 Requires PHP: 8.0
-Stable tag: 1.3.1
+Stable tag: 1.3.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -144,11 +144,15 @@ They stay, unless you turn on "Remove all data when the plugin is deleted" under
 
 **Export file.** Plain JSON: `"format": "wpm-pcf-groups"`, a `format_version` (1), the plugin version and a `groups` list. Each group has a stable `uid`, its `title`, `fields` and `assignment` as stored (field and choice ids included, because conditions point at them), `refs` (SKU, slug and name of assigned products and terms) and `attachments` (products it is attached to). The file also has a `media` list: the address, file name and alt text of the images the groups' choices use. A newer plugin always reads older files; an older one refuses a newer `format_version`.
 
-**Reading options from an order.** Each order line keeps the customer's choices in the hidden item meta `_wpm_pcf`: its `lines` list has one entry per filled field, with `field_id`, `label`, `value` and `display`. For a text field both hold what the customer typed; for a choice, `value` is the option ID (a list of IDs for checkboxes) and `display` its label; for a file, `display` is the file name. Read it by field ID, for example from `$order->get_items()`:
+**Reading options from an order.** Since 1.3.2, one function reads a customer's answer from an order line, for example from `$order->get_items()`:
 
-`foreach ( $item->get_meta( '_wpm_pcf' )['lines'] ?? [] as $line ) { if ( 'f_abc123' === $line['field_id'] ) { $value = $line['value']; } }`
+`$name = wpm_pcf_get_item_value( $item, 'f_abc123' );`
 
-Field IDs are in the group's export file (Export in the group's menu). The visible meta under each order line is keyed by the field's label, which changes when the label is edited or translated, so don't build on it. Fields left empty or hidden by a condition are not in the list.
+The field ID is at the bottom of the field's settings in the group editor, with a copy button. The function returns the saved answer: text, a number or a date (`2026-12-24`) as a string, the option ID for a choice, a list of option IDs for checkboxes. Add `'display'` to get what the order shows, without the price: `wpm_pcf_get_item_value( $item, 'f_abc123', 'display' )` returns a choice's label (checkbox labels joined with commas), a formatted date or an uploaded file's name (its plain value is an internal token, not a link). It returns `null` when the field was left empty, hidden by a condition or isn't on the product. If two groups on a product share a field ID (a duplicated group keeps its field IDs), pass the group's ID as the fourth argument.
+
+It works for orders placed with any version, also after the group was edited or deleted. Wrap it in `function_exists( 'wpm_pcf_get_item_value' )` if your code must run while this plugin is off. Option IDs are in the group's export file. The visible meta under each order line is keyed by the field's label, which changes when the label is edited or translated, so don't build on it.
+
+The function reads the hidden item meta `_wpm_pcf`, which plugin versions before 1.3.2 have too: its `lines` list has one entry per filled field, with `group_id`, `field_id`, `label`, `value` and `display`.
 
 **Customer text.** Text and textarea values are plain text with HTML tags removed. Escape them for the context you print them in (`esc_html()`, `esc_attr()`), as WooCommerce and this plugin do.
 
@@ -165,8 +169,13 @@ Field IDs are in the group's export file (Export in the group's menu). The visib
 5. Build option groups in one editor: fields, prices and conditions.
 6. Create a group once and assign it to products, categories or tags.
 7. Every choice shows at checkout, on the order and in emails.
+8. Pro: customers change their options from the cart, no need to remove and re-add the item.
 
 == Changelog ==
+
+= 1.3.2 - 2026-12-16 =
+* Fixed: On themes that don't style form fields, such as Twenty Twenty-Five, your option fields now use the theme's font. Before, text fields and dropdowns showed in Arial, and text areas and date fields in a typewriter font. Themes with their own field styles look the same as before.
+* Added: For developers: one line of code now reads a customer's answer from an order, for example to pass an engraving text to another plugin. The field ID it needs is at the bottom of each field's settings, with a copy button. See "Reading options from an order" in the developer notes.
 
 = 1.3.1 - 2026-12-14 =
 * Fixed: Dropdown fields now have the same height as text fields on themes that leave dropdowns unstyled, such as Twenty Twenty-Five and Storefront. Before, they looked squashed next to the other fields. Themes that style their own dropdowns keep their look.
@@ -197,6 +206,9 @@ Field IDs are in the group's export file (Export in the group's menu). The visib
 * First release.
 
 == Upgrade Notice ==
+
+= 1.3.2 =
+Option fields now use your theme's font on Twenty Twenty-Five and other themes that don't style form fields. Developers can read a customer's answer from an order with one line of code.
 
 = 1.3.1 =
 Dropdown fields now have the same height as text fields on Twenty Twenty-Five, Storefront and other themes that leave dropdowns unstyled.

@@ -243,6 +243,24 @@ class Order_Item_Handler {
 	}
 
 	/**
+	 * The snapshot line of a field on an order line item.
+	 *
+	 * @param \WC_Order_Item_Product $item     Order line item.
+	 * @param string                 $field_id Field ID.
+	 * @param int|null               $group_id Group ID, or null for the first line with that field.
+	 * @return array<string, mixed>|null
+	 */
+	public static function field_line( \WC_Order_Item_Product $item, string $field_id, ?int $group_id = null ): ?array {
+		$snapshot = $item->get_meta( self::META );
+		foreach ( is_array( $snapshot ) ? (array) ( $snapshot['lines'] ?? [] ) : [] as $line ) {
+			if ( is_array( $line ) && ( $line['field_id'] ?? null ) === $field_id && ( null === $group_id || ( $line['group_id'] ?? null ) === $group_id ) ) {
+				return $line;
+			}
+		}
+		return null;
+	}
+
+	/**
 	 * Escapes our visible meta for display. WooCommerce runs the result through
 	 * wpautop(), make_clickable() and wp_kses_post() (admin order view, My
 	 * Account, emails); escaped text cannot become an element there, and the
